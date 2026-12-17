@@ -69,7 +69,8 @@ const oversized = [];
 const diffOnly = [];
 
 // A lockfile's resolution graph and the cumulative decision log add little beyond their diff
-// and, for decisions, the separately supplied trusted base. Neither needs its full head file.
+// and, for decisions, the separately supplied copy at the trusted revision. Neither needs its full
+// head file.
 const lockfiles = new Set([
 	'bun.lock',
 	'npm-shrinkwrap.json',
@@ -288,7 +289,9 @@ const changedFileSection = () => {
 			`These files are reviewed through the diff above; their full head content is ` +
 				`intentionally not supplied: ${diffOnly.map(quoted).join(', ')}.` +
 				(diffOnly.includes('docs/decisions.md')
-					? ' The trusted base of docs/decisions.md is supplied separately when available.'
+					? ` The copy of docs/decisions.md at the trusted revision ${trustedSha} is supplied ` +
+						`separately when available. The diff starts at ${baseSha}, which can be another ` +
+						`commit: entries added between the two are in neither.`
 					: ''),
 		);
 	}

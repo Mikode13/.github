@@ -194,7 +194,7 @@ test('a changed lockfile is reviewed through its diff and never counts as an ove
 	assert.deepEqual(report.missingEssentials, []);
 	assert.doesNotMatch(prompt, /# resolution/u);
 	assert.match(prompt, /intentionally not supplied: "pnpm-lock\.yaml"/u);
-	assert.doesNotMatch(prompt, /trusted base of docs\/decisions\.md/u);
+	assert.doesNotMatch(prompt, /copy of docs\/decisions\.md at the trusted revision/u);
 });
 
 test('a changed decision log uses its diff and trusted base without the full head', () => {
@@ -215,7 +215,10 @@ test('a changed decision log uses its diff and trusted base without the full hea
 	assert.match(prompt, /\+New decision\./u);
 	assert.doesNotMatch(prompt, /head-only-history/u);
 	assert.match(prompt, /intentionally not supplied: "docs\/decisions\.md"/u);
-	assert.match(prompt, /trusted base of docs\/decisions\.md/u);
+	assert.match(
+		prompt,
+		new RegExp(`copy of docs/decisions\\.md at the trusted revision ${trustedRevision}`, 'u'),
+	);
 });
 
 test('oversized files outside the diff-only set remain incomplete', () => {

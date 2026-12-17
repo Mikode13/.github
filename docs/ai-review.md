@@ -140,8 +140,10 @@ summary names the limit the file exceeded. `PROMPT_LIMIT`, `FILE_LIMIT` and
 
 Lockfiles and `docs/decisions.md` are exceptions. A changed lockfile is reviewed through
 its diff, which shows every package and version that moved; its full resolution graph adds
-size without review value. The decision log's diff shows the changed decision, and its
-trusted base is supplied separately when it fits the prompt budget. Neither changed file is
+size without review value. The decision log's diff shows the changed decision, and its copy
+at the trusted revision is supplied separately when it fits the prompt budget. For a pull request
+into another branch than `main`, the diff starts at that branch, so entries the branch already
+added are in neither. Neither changed file is
 supplied whole or counts as oversized. Other Markdown and workflow files still need their
 full reviewed content, since their unchanged context can affect the change. An untouched
 lockfile costs nothing, because only the files a pull request changes are supplied.
@@ -256,8 +258,8 @@ result still lists the findings the previous summary held, as that review descri
 each perspective was reviewed, each recheck, and why a reply was rejected go to the job
 summary.
 
-Each review covers the whole pull request, from where it branched off `main` to its latest
-commit. Before a later review, the analysis job collects every finding earlier reviews
+Each review covers the whole pull request, from where it diverges from its base, as
+[What runs](#what-runs) describes for each base branch, to its latest commit. Before a later review, the analysis job collects every finding earlier reviews
 published: those with a conversation, open or closed, and those the summary lists. The reviewer
 rechecks each one against the new commit. Checking a named finding is more reliable than
 expecting to discover it again, so a finding the reviewer does not find again is not taken as
@@ -288,7 +290,7 @@ any other reviewed content.
 - A reviewed file over 65,536 bytes, or a Markdown file over 131,072 bytes, makes the run
   `incomplete`, unless the pull request adds it and the diff shows it as text, or it is a
   lockfile or `docs/decisions.md`.
-  The decision log is reviewed through its diff and trusted base.
+  The decision log is reviewed through its diff and its copy at the trusted revision.
 - The runner does not normalize intent. It supplies the closing issue and the description and
   asks the reviewer to resolve the change contract itself, rather than guessing which prose is
   an acceptance criterion.
