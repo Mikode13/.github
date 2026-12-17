@@ -16,13 +16,20 @@ runs:
       shell: bash
       env:
         ACTION_PATH: ${{ github.action_path }}
-        TRUSTED_BASE: ${{ github.sha }}
+        # The trusted sources come from the caller's default branch, the commit this run started
+        # from, whatever the pull request targets. The reviewed change starts at its base branch:
+        # that same commit for the default branch, and for another branch, such as an integration
+        # branch, the commit the event names as its base.
+        TRUSTED_SOURCES: ${{ github.sha }}
+        REVIEWED_BASE: ${{ github.event.pull_request.base.ref == github.event.repository.default_branch && github.sha || github.event.pull_request.base.sha }}
+        BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
         REVIEWED_HEAD: ${{ github.event.pull_request.head.sha }}
         PULL_NUMBER: ${{ github.event.pull_request.number }}
         TARGET_REPOSITORY: ${{ github.repository }}
       run: |
         {
-          printf '%s\n' "BASE_SHA=${TRUSTED_BASE}" "HEAD_SHA=${REVIEWED_HEAD}" \
+          printf '%s\n' "BASE_SHA=${REVIEWED_BASE}" "TRUSTED_SHA=${TRUSTED_SOURCES}" \
+            "BASE_BRANCH=${BASE_BRANCH}" "HEAD_SHA=${REVIEWED_HEAD}" \
             "PR_NUMBER=${PULL_NUMBER}" "REPOSITORY=${TARGET_REPOSITORY}"
           printf '%s\n' "BASE_DIR=${RUNNER_TEMP}/base" "EVIDENCE_DIR=${RUNNER_TEMP}/evidence" \
             "HEAD_DIR=${GITHUB_WORKSPACE}/head" "OUTPUT_DIR=${RUNNER_TEMP}/work" \
@@ -74,7 +81,7 @@ runs:
           # so no CI result will come until someone resolves the conflict.
           state="$(gh api "repos/${REPOSITORY}/pulls/${PR_NUMBER}" --jq '.mergeable_state')"
           if [ "$state" = "dirty" ]; then
-            stop "The pull request conflicts with \`main\`, and GitHub runs no CI on it until the conflict is resolved. Resolving it starts a new review."
+            stop "The pull request conflicts with its base branch, \`${BASE_BRANCH}\`, and GitHub runs no CI on it until the conflict is resolved. Resolving it starts a new review."
           fi
 
           echo "Waiting for CI / required (attempt ${attempt} of 60)."
@@ -92,7 +99,7 @@ runs:
         ref: ${{ github.event.pull_request.head.sha }}
     - name: Extract the trusted base revision
       working-directory: head
-      run: git archive "$BASE_SHA" | tar -x -C "$BASE_DIR"
+      run: git archive "$TRUSTED_SHA" | tar -x -C "$BASE_DIR"
       shell: bash
     - name: Collect the reviewed change
       working-directory: head

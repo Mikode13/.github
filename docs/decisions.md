@@ -151,3 +151,36 @@ in `pnpm test`.
 
 **Lesson.** Promote only what live runs have stopped breaking. In a shared repository each
 defect the pilot found would have been noise in every adopter.
+
+## A pull request into an integration branch is reviewed against that branch
+
+**Decision.** The reviewed diff starts at the pull request's base branch. For a pull request
+into the caller's default branch that is still `github.sha`, the commit the caller was read
+from. For one into another branch the caller lists, it is `pull_request.base.sha`, the base
+commit the event records. The trusted sources, the repository instructions, the architecture
+document and the decision log, still come from `github.sha`, and the publisher revalidates
+against the same base the analysis reviewed. Proposed in
+[#37](https://github.com/Mikode13/.github/issues/37).
+
+**Context.** `Mikode13/harness` reviews pull requests into `*/*-integration` branches. Its
+pull request 209, into `feat/router-integration`, was diffed against `main`: 42 files, most of
+them the integration branch's earlier, already reviewed work, against the 14 it changed. The
+reviewed files no longer fit the 1,650,000-byte budget, so the review ended incomplete without
+calling the provider. Under `pull_request_target`, `github.sha` is the default branch's commit
+whatever the base, so the base was `main` for every pull request.
+
+**Alternatives considered.**
+
+- The base branch's head, resolved at run time. Not chosen: the publication job runs later and
+  would resolve another commit once the branch moved, and passing it between the jobs changes
+  the caller's interface. The event's base commit is the same in both jobs. When it is older
+  than the branch, the diff only grows.
+- The trusted sources from the base branch too. Not chosen: anyone who can push to an
+  integration branch could then rewrite the instructions of the reviewer judging the pull
+  requests into it.
+
+**Consequences.** A caller that lists an integration branch adopts this by moving its pin.
+Nothing from the pull request or the base branch runs: the base branch's name reaches the
+scripts only through `env`, in the message of a pull request that conflicts with it. Work
+pushed straight to an integration branch is not in the diff of a pull request into it; it is
+reviewed in the branch's own pull request into `main`, which is diffed against `main` as before.

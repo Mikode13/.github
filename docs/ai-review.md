@@ -44,7 +44,8 @@ now say the same thing. A repository adopting this revision needs its architectu
 
 ## What runs
 
-The review runs for an internal, non-draft pull request targeting `main` when the pull request
+The review runs for an internal, non-draft pull request targeting `main`, or another branch the
+caller lists, when the pull request
 is opened, reopened, marked ready, or receives a new commit. It is triggered by
 `pull_request_target`, so GitHub runs the workflow as it is on `main`, never as the pull
 request defines it, and only such a run can read the `ai-review` environment that holds the
@@ -52,7 +53,7 @@ provider token. A per-pull-request concurrency group cancels superseded executio
 commit discards the result of the previous one. Analysis starts only after `CI / required`
 succeeds for the same head commit. When that check fails or does not finish within ten
 minutes, the review stops without calling the reviewer, and its summary says why. A pull request
-that conflicts with `main` stops it at once, because GitHub runs no CI on it.
+that conflicts with its base branch stops it at once, because GitHub runs no CI on it.
 
 The work is split across jobs that do not share credentials:
 
@@ -66,10 +67,15 @@ data: nothing from it runs, and the reviewer starts in a separate work directory
 reviewer's progress output, which the pull request can influence, is printed with workflow
 commands switched off. The reviewer's own scripts come from the pinned commit of `Mikode13/.github`,
 and the repository instructions, the architecture document, and the decision
-log are read from the base revision, so a pull request cannot rewrite the reviewer that is
-about to judge it. The base revision is the commit of `main` the caller was read from, not the
-base commit recorded in the pull request, which can be older. The reviewed diff starts where the pull request diverges
-from it. The review skill comes from the pinned skills revision and applicable standards from
+log are read from the trusted revision, so a pull request cannot rewrite the reviewer that is
+about to judge it. The trusted revision is the commit of `main` the caller was read from,
+whatever branch the pull request targets, not the base commit recorded in the pull request,
+which can be older. The reviewed diff starts where the pull request diverges from its base: for
+a pull request into `main`, the trusted revision itself; for one into another branch the
+caller lists, such as an integration branch, the base commit the event records, so the change
+is not reviewed together with everything that branch already holds. That commit can be older
+than the branch, which only widens the diff. The branch's own work is reviewed when its pull
+request into `main` is, against `main`. The review skill comes from the pinned skills revision and applicable standards from
 the pinned `Mikode13/engineering` commit, which is recorded in the review input.
 
 `Publish` re-runs the full contract validation on the result it receives before it acts on it,

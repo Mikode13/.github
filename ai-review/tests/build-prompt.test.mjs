@@ -21,6 +21,7 @@ const runner = join(here, '..', 'run-reviewer.mjs');
 
 const base = 'a'.repeat(40);
 const head = 'b'.repeat(40);
+const trustedRevision = 'c'.repeat(40);
 
 const write = (path, content) => {
 	mkdirSync(dirname(path), { recursive: true });
@@ -135,6 +136,7 @@ function environment(directories, overrides = {}) {
 		...process.env,
 		BASE_DIR: directories.base,
 		BASE_SHA: base,
+		TRUSTED_SHA: trustedRevision,
 		EVIDENCE_DIR: directories.evidence,
 		HEAD_DIR: directories.head,
 		HEAD_SHA: head,
@@ -710,4 +712,100 @@ test('earlier findings reach the reviewer fenced, and a result that does not rec
 	assert.equal(report.outcome, 'incomplete');
 	assert.deepEqual(report.earlier, earlier);
 	assert.ok(report.failedRepairReasons.includes('The earlier finding k1 was not rechecked.'));
+});
+
+/** The value each of `names` is given, wherever one of these files sets it. */
+function settings(...names) {
+	const files = [
+		'ai-review/analyze/action.yml',
+		'ai-review/publish/action.yml',
+		'.github/workflows/ai-review.yml',
+	];
+	return files.flatMap(file =>
+		readFileSync(join(here, '..', '..', file), 'utf8')
+			.split('\n')
+			.map(line => line.trim())
+			.filter(line => names.some(name => line.startsWith(`${name}: `)))
+			.map(line => ({ file, value: line.slice(line.indexOf(': ') + 2) })),
+	);
+}
+
+test('every producer and publisher reviews against the base branch, and trusts only the default branch', () => {
+	const baseBranch =
+		'${{ github.event.pull_request.base.ref == github.event.repository.default_branch && github.sha || github.event.pull_request.base.sha }}';
+	const bases = settings('BASE_SHA', 'REVIEWED_BASE');
+	const trusted = settings('TRUSTED_SHA', 'TRUSTED_SOURCES');
+
+	// The analysis action, the reusable workflow's analysis job, and both publishers.
+	assert.equal(bases.length, 4);
+	for (const { file, value } of bases) assert.equal(value, baseBranch, file);
+	assert.deepEqual(
+		trusted.map(({ value }) => value),
+		['${{ github.sha }}', '${{ github.sha }}'],
+	);
+	const extractions = ['ai-review/analyze/action.yml', '.github/workflows/ai-review.yml'].map(
+		file =>
+			readFileSync(join(here, '..', '..', file), 'utf8')
+				.split('\n')
+				.map(line => line.trim())
+				.filter(line => line.includes('git archive')),
+	);
+	assert.deepEqual(extractions, [
+		['run: git archive "$TRUSTED_SHA" | tar -x -C "$BASE_DIR"'],
+		['run: git archive "$TRUSTED_SHA" | tar -x -C "$BASE_DIR"'],
+	]);
+});
+
+test('a pull request into an integration branch is reviewed on its own change, not on what that branch holds', () => {
+	const directories = workspace({});
+	const repository = directories.head;
+	const commit = (path, content) => {
+		write(join(repository, path), content);
+		git(repository, 'add', '-A');
+		git(repository, 'commit', '-q', '-m', path);
+		return git(repository, 'rev-parse', 'HEAD');
+	};
+	git(repository, 'init', '-q', '-b', 'main');
+	const main = commit('README.md', '# Project\n');
+	git(repository, 'checkout', '-q', '-b', 'feat/router-integration');
+	const integration = commit('src/integration.js', 'export const merged = 1;\n');
+	git(repository, 'checkout', '-q', '-b', 'feat/change');
+	const change = commit('src/change.js', 'export const change = 1;\n');
+
+	const changedFrom = baseCommit => {
+		const run = spawnSync('bash', ['-euo', 'pipefail', '-c', producerCommands().join('\n')], {
+			cwd: repository,
+			encoding: 'utf8',
+			env: {
+				...gitEnvironment,
+				BASE_SHA: baseCommit,
+				HEAD_SHA: change,
+				EVIDENCE_DIR: directories.evidence,
+			},
+		});
+		assert.equal(run.status, 0, run.stderr);
+		return readFileSync(join(directories.evidence, 'changed-files.txt'), 'utf8')
+			.split('\0')
+			.filter(Boolean);
+	};
+
+	// The base the event names for a pull request into the integration branch.
+	assert.deepEqual(changedFrom(integration), ['src/change.js']);
+	// The default branch, which a pull request into it is reviewed against, holds the integration
+	// branch's work too.
+	assert.deepEqual(changedFrom(main), ['src/change.js', 'src/integration.js']);
+});
+
+test('the prompt names the base the diff starts from and the revision the trusted sources come from', () => {
+	const directories = workspace({ 'src/small.js': 'export const small = 1;\n' });
+	build(directories);
+	const prompt = readFileSync(join(directories.work, 'prompt.txt'), 'utf8');
+
+	assert.match(prompt, new RegExp(`against the base ${base}`, 'u'));
+	assert.match(prompt, new RegExp(`decisions below were read from ${trustedRevision}`, 'u'));
+	assert.match(
+		prompt,
+		new RegExp(`"ref": "AGENTS\\.md",\\s*"revision": "${trustedRevision}"`, 'u'),
+	);
+	assert.match(prompt, new RegExp(`"base": "${base}"`, 'u'));
 });

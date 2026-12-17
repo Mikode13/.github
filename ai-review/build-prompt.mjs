@@ -27,6 +27,9 @@ const environment = key => {
 
 const repository = environment('REPOSITORY');
 const baseSha = environment('BASE_SHA');
+// The trusted sources are read from the caller's default branch, which is the base itself for a
+// pull request into that branch.
+const trustedSha = environment('TRUSTED_SHA');
 const headSha = environment('HEAD_SHA');
 const evidenceDirectory = environment('EVIDENCE_DIR');
 const baseDirectory = environment('BASE_DIR');
@@ -131,9 +134,11 @@ const buildReviewInput = () => ({
 		validation: [],
 	},
 	repository_context: {
-		instructions: [source('AGENTS.md', baseSha)],
-		architecture: trusted('docs/architecture.md') ? source('docs/architecture.md', baseSha) : null,
-		decisions: trusted('docs/decisions.md') ? [source('docs/decisions.md', baseSha)] : [],
+		instructions: [source('AGENTS.md', trustedSha)],
+		architecture: trusted('docs/architecture.md')
+			? source('docs/architecture.md', trustedSha)
+			: null,
+		decisions: trusted('docs/decisions.md') ? [source('docs/decisions.md', trustedSha)] : [],
 		policy: [source('Mikode13/engineering/standards', policyRevision)],
 		validation: [],
 		mechanical_exception: null,
@@ -169,7 +174,9 @@ exempts, return "incomplete".
 The caller also does not extract declared deviations or validation claims: read them from
 the pull request description yourself.
 
-Compare the reviewed revision ${headSha} against the trusted base ${baseSha}. A problem the
+Compare the reviewed revision ${headSha} against the base ${baseSha}, the commit of the
+branch the pull request targets that the diff starts from. The trusted instructions,
+architecture and decisions below were read from ${trustedSha}. A problem the
 change leaves unchanged is pre-existing, even when its lines appear in the diff. This
 repository deliberately keeps known defects in src/ as teaching material; report them with
 their real severity, mark them pre-existing, and set their relevance as the contract defines.
@@ -325,16 +332,25 @@ const mandatory = [
 // Dropping one of these leaves the reviewer without something a review needs, so the run is
 // abandoned before the provider is spent rather than after it returns a vague incomplete.
 const essential = new Set([
-	'Trusted repository instructions (AGENTS.md at base)',
+	'Trusted repository instructions (AGENTS.md at the trusted revision)',
 	'Reviewed files at head',
 ]);
 
 const optional = [
 	['Linked issue', issueSection],
-	['Trusted repository instructions (AGENTS.md at base)', () => trusted('AGENTS.md')],
+	[
+		'Trusted repository instructions (AGENTS.md at the trusted revision)',
+		() => trusted('AGENTS.md'),
+	],
 	['Automated review standard', () => policy('automated-pull-request-review.md')],
-	['Trusted architecture (docs/architecture.md at base)', () => trusted('docs/architecture.md')],
-	['Trusted decisions (docs/decisions.md at base)', () => trusted('docs/decisions.md')],
+	[
+		'Trusted architecture (docs/architecture.md at the trusted revision)',
+		() => trusted('docs/architecture.md'),
+	],
+	[
+		'Trusted decisions (docs/decisions.md at the trusted revision)',
+		() => trusted('docs/decisions.md'),
+	],
 	['Reviewed files at head', changedFileSection],
 	['Code review guidance (pinned)', () => skill('mikode-code-philosophy-review/SKILL.md')],
 	// The code reviewer defines how to verify; the criteria it verifies live in this skill.
@@ -346,7 +362,7 @@ const optional = [
 	['Architecture review guidance (pinned)', () => skill('mikode-architecture-review/SKILL.md')],
 	['Documentation standard', () => policy('documentation.md')],
 	['Git workflow standard', () => policy('git-workflow.md')],
-	['Trusted README (base)', () => trusted('README.md')],
+	['Trusted README (at the trusted revision)', () => trusted('README.md')],
 ];
 
 const dropped = [];
