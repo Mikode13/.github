@@ -160,7 +160,8 @@ from. For one into another branch the caller lists, it is `pull_request.base.sha
 commit the event records. The trusted sources, the repository instructions, the architecture
 document and the decision log, still come from `github.sha`, and the publisher revalidates
 against the same base the analysis reviewed. Proposed in
-[#37](https://github.com/Mikode13/.github/issues/37).
+[#37](https://github.com/Mikode13/.github/issues/37); the maintainer accepted the event's base
+commit over the branch's head on 2026-12-17.
 
 **Context.** `Mikode13/harness` reviews pull requests into `*/*-integration` branches. Its
 pull request 209, into `feat/router-integration`, was diffed against `main`: 42 files, most of
@@ -174,7 +175,8 @@ whatever the base, so the base was `main` for every pull request.
 - The base branch's head, resolved at run time. Not chosen: the publication job runs later and
   would resolve another commit once the branch moved, and passing it between the jobs changes
   the caller's interface. The event's base commit is the same in both jobs. When it is older
-  than the branch, the diff only grows.
+  than the branch, the diff only grows: a pull request that merged newer work from its base
+  branch is reviewed with that work, and may again stop fitting the budget.
 - The trusted sources from the base branch too. Not chosen: anyone who can push to an
   integration branch could then rewrite the instructions of the reviewer judging the pull
   requests into it.
