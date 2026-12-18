@@ -163,12 +163,19 @@ against the same base the analysis reviewed. Proposed in
 [#37](https://github.com/Mikode13/.github/issues/37); the maintainer accepted the event's base
 commit over the branch's head on 2026-12-17.
 
-**Context.** `Mikode13/harness` reviews pull requests into `*/*-integration` branches. Its
-pull request 209, into `feat/router-integration`, was diffed against `main`: 42 files, most of
-them the integration branch's earlier, already reviewed work, against the 14 it changed. The
-reviewed files no longer fit the 1,650,000-byte budget, so the review ended incomplete without
-calling the provider. Under `pull_request_target`, `github.sha` is the default branch's commit
-whatever the base, so the base was `main` for every pull request.
+**Context.** [Harness PR #209](https://github.com/Mikode13/harness/pull/209) targeted
+`feat/router-integration`. The [failed review](https://github.com/Mikode13/harness/actions/runs/49867486690)
+used `github.sha`, which identifies the default branch under `pull_request_target`.
+Running `git diff --shortstat` in `Mikode13/harness` shows the effect of the base choice.
+
+| Base                      | Commit range        | Files | Insertions | Deletions |
+| ------------------------- | ------------------- | ----: | ---------: | --------: |
+| `main`                    | `a42837d...0b678c2` |    46 |      5,229 |       223 |
+| `feat/router-integration` | `c71c0ae...0b678c2` |    14 |      1,110 |       198 |
+
+The comparison with `main` included earlier work already on the integration branch.
+The reviewed files exceeded the 1,650,000-byte budget, so the review stopped before calling
+the provider. Rebuilding the input with the integration base fit the budget with no omissions.
 
 **Alternatives considered.**
 
