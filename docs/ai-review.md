@@ -46,7 +46,11 @@ now say the same thing. A repository adopting this revision needs its architectu
 
 The review runs for an internal, non-draft pull request targeting `main`, or another branch the
 caller lists, when the pull request
-is opened, reopened, marked ready, or receives a new commit. It is triggered by
+is opened, reopened, marked ready, receives a new commit, or changes its base branch. A change
+of base branch changes the reviewed diff, so the caller lists the `edited` event and both jobs
+run for it only when the edit changes the base branch. An edit of the title or the description
+starts no review, and it runs under a concurrency group of its own, so it cancels none in
+progress. It is triggered by
 `pull_request_target`, so GitHub runs the workflow as it is on `main`, never as the pull
 request defines it, and only such a run can read the `ai-review` environment that holds the
 provider token. A per-pull-request concurrency group cancels superseded executions, so a new

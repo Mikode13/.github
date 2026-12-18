@@ -193,3 +193,7 @@ Nothing from the pull request or the base branch runs: the base branch's name re
 scripts only through `env`, in the message of a pull request that conflicts with it. Work
 pushed straight to an integration branch is not in the diff of a pull request into it; it is
 reviewed in the branch's own pull request into `main`, which is diffed against `main` as before.
+A pull request reviewed against an integration branch and then retargeted to `main` would keep
+that review's status, so a caller also lists the `edited` event, runs both jobs for it only when
+the base branch changed, and gives any other edit a concurrency group of its own, as the
+caller in the README shows.
