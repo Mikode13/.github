@@ -151,3 +151,49 @@ in `pnpm test`.
 
 **Lesson.** Promote only what live runs have stopped breaking. In a shared repository each
 defect the pilot found would have been noise in every adopter.
+
+## A pull request into an integration branch is reviewed against that branch
+
+**Decision.** The reviewed diff starts at the pull request's base branch. For a pull request
+into the caller's default branch that is still `github.sha`, the commit the caller was read
+from. For one into another branch the caller lists, it is `pull_request.base.sha`, the base
+commit the event records. The trusted sources, the repository instructions, the architecture
+document and the decision log, still come from `github.sha`, and the publisher revalidates
+against the same base the analysis reviewed. Proposed in
+[#37](https://github.com/Mikode13/.github/issues/37); the maintainer accepted the event's base
+commit over the branch's head on 2026-12-17.
+
+**Context.** [Harness PR #209](https://github.com/Mikode13/harness/pull/209) targeted
+`feat/router-integration`. The [failed review](https://github.com/Mikode13/harness/actions/runs/49867486690)
+used `github.sha`, which identifies the default branch under `pull_request_target`.
+Running `git diff --shortstat` in `Mikode13/harness` shows the effect of the base choice.
+
+| Base                      | Commit range        | Files | Insertions | Deletions |
+| ------------------------- | ------------------- | ----: | ---------: | --------: |
+| `main`                    | `a42837d...0b678c2` |    46 |      5,229 |       223 |
+| `feat/router-integration` | `c71c0ae...0b678c2` |    14 |      1,110 |       198 |
+
+The comparison with `main` included earlier work already on the integration branch.
+The reviewed files exceeded the 1,650,000-byte budget, so the review stopped before calling
+the provider. Rebuilding the input with the integration base fit the budget with no omissions.
+
+**Alternatives considered.**
+
+- The base branch's head, resolved at run time. Not chosen: the publication job runs later and
+  would resolve another commit once the branch moved, and passing it between the jobs changes
+  the caller's interface. The event's base commit is the same in both jobs. When it is older
+  than the branch, the diff only grows: a pull request that merged newer work from its base
+  branch is reviewed with that work, and may again stop fitting the budget.
+- The trusted sources from the base branch too. Not chosen: anyone who can push to an
+  integration branch could then rewrite the instructions of the reviewer judging the pull
+  requests into it.
+
+**Consequences.** A caller that lists an integration branch adopts this by moving its pin.
+Nothing from the pull request or the base branch runs: the base branch's name reaches the
+scripts only through `env`, in the message of a pull request that conflicts with it. Work
+pushed straight to an integration branch is not in the diff of a pull request into it; it is
+reviewed in the branch's own pull request into `main`, which is diffed against `main` as before.
+A pull request reviewed against an integration branch and then retargeted to `main` would keep
+that review's status, so a caller also lists the `edited` event, runs both jobs for it only when
+the base branch changed, and gives any other edit a concurrency group of its own, as the
+caller in the README shows.

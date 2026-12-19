@@ -36,7 +36,8 @@ jobs:
     name: Analyze
     if: >-
       github.event.pull_request.draft == false &&
-      github.event.pull_request.head.repo.full_name == github.repository
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.event.action != 'edited' || github.event.changes.base)
     runs-on: ubuntu-24.04
     # Up to eleven minutes of waiting for CI, two reviewer turns of fifteen minutes, and setup.
     timeout-minutes: 50
@@ -49,10 +50,15 @@ jobs:
     outputs:
       report: ${{ steps.review.outputs.report || steps.ci.outputs.report }}
     env:
-      # The trusted base is the commit of the caller's default branch this run started from. The
-      # base commit in the event can be older, and a pull request opened before a change to that
-      # branch would then be reviewed against, and take its guidance from, a stale base.
-      BASE_SHA: ${{ github.sha }}
+      # The trusted sources come from the commit of the caller's default branch this run started
+      # from. The base commit in the event can be older, and a pull request opened before a change
+      # to that branch would then take its guidance from a stale base.
+      TRUSTED_SHA: ${{ github.sha }}
+      # The reviewed change starts at the pull request's base branch: that same commit for the
+      # default branch, and for another branch, such as an integration branch, the commit the
+      # event names as its base, so the change is not reviewed with what that branch already holds.
+      BASE_SHA: ${{ github.event.pull_request.base.ref == github.event.repository.default_branch && github.sha || github.event.pull_request.base.sha }}
+      BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       PR_NUMBER: ${{ github.event.pull_request.number }}
       REPOSITORY: ${{ github.repository }}
@@ -94,7 +100,7 @@ jobs:
             # so no CI result will come until someone resolves the conflict.
             state="$(gh api "repos/${REPOSITORY}/pulls/${PR_NUMBER}" --jq '.mergeable_state')"
             if [ "$state" = "dirty" ]; then
-              stop "The pull request conflicts with \`main\`, and GitHub runs no CI on it until the conflict is resolved. Resolving it starts a new review."
+              stop "The pull request conflicts with its base branch, \`${BASE_BRANCH}\`, and GitHub runs no CI on it until the conflict is resolved. Resolving it starts a new review."
             fi
 
             echo "Waiting for CI / required (attempt ${attempt} of 60)."
@@ -161,7 +167,7 @@ jobs:
 
       - name: Extract the trusted base revision
         working-directory: head
-        run: git archive "$BASE_SHA" | tar -x -C "$BASE_DIR"
+        run: git archive "$TRUSTED_SHA" | tar -x -C "$BASE_DIR"
 
       - name: Collect the reviewed change
         working-directory: head
@@ -246,7 +252,9 @@ jobs:
       - analyze
     # A draft gets no status and cannot merge; marking it ready starts a new review. Anything else
     # that cannot be reviewed reports a failing status instead of none.
-    if: always() && github.event.pull_request.draft == false
+    if: >-
+      always() && github.event.pull_request.draft == false &&
+      (github.event.action != 'edited' || github.event.changes.base)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -300,7 +308,8 @@ jobs:
         id: publish
         env:
           ANALYZE_RESULT: ${{ needs.analyze.result }}
-          BASE_SHA: ${{ github.sha }}
+          # The same base the analysis job reviewed against.
+          BASE_SHA: ${{ github.event.pull_request.base.ref == github.event.repository.default_branch && github.sha || github.event.pull_request.base.sha }}
           GITHUB_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}

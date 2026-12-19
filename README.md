@@ -422,11 +422,17 @@ on:
       - reopened
       - ready_for_review
       - synchronize
+      # A change of base branch changes the reviewed diff, so it starts a new review. Any other
+      # edit, of the title or the description, starts none.
+      - edited
 
 permissions: {}
 
 concurrency:
-  group: ai-review-${{ github.event.pull_request.number }}
+  # An edit that starts no review gets a group of its own, so it cancels no review in progress.
+  group: >-
+    ai-review-${{ github.event.pull_request.number }}-${{
+    github.event.action == 'edited' && !github.event.changes.base && github.run_id || 'review' }}
   cancel-in-progress: true
 
 jobs:
@@ -434,7 +440,8 @@ jobs:
     name: Analyze
     if: >-
       github.event.pull_request.draft == false &&
-      github.event.pull_request.head.repo.full_name == github.repository
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.event.action != 'edited' || github.event.changes.base)
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     environment: ai-review
@@ -455,7 +462,9 @@ jobs:
   publish:
     name: Publish
     needs: analyze
-    if: always() && github.event.pull_request.draft == false
+    if: >-
+      always() && github.event.pull_request.draft == false &&
+      (github.event.action != 'edited' || github.event.changes.base)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
