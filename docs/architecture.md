@@ -55,7 +55,7 @@ ships instead of a hand-copied duplicate that can drift.
 | `.github/workflows/ci.yml`       | Resolving caller inputs into a capability set, running each enabled capability, aggregating `required` |
 | `.github/workflows/release.yml`  | Re-verifying release authorization through the API, rebuilding the artifact, publishing through OIDC   |
 | `.github/workflows/plugin-*.yml` | Plugin manifest versioning and release for the repositories that distribute plugins                    |
-| `ai-review/pending`              | Invalidating the previous review on a base change before analysis                                      |
+| `ai-review/pending`              | Marking the head pending before every review                                                           |
 | `ai-review/analyze`              | Waiting for CI, collecting evidence, spending the provider credential, validating the report           |
 | `ai-review/publish`              | Re-validating that report, commenting findings, updating the summary, reporting the status             |
 | `docs-toolchain/`                | The exact formatter, Markdown linter and link checker the Documentation capability runs                |
@@ -95,10 +95,10 @@ The public contracts are:
 - **The release caller contract**: a `sha` input, the `npm` environment, and the caller's own
   `id-token: write`. The workflow re-verifies authorization through the API rather than
   trusting what triggered it.
-- **The two review action interfaces**, and the commit status `AI Review / required`.
+- **The `pending`, `analyze` and `publish` action interfaces** and the commit status
+  `AI Review / required`.
 - **The review report object**, defined by `ai-review/contract.mjs`. It is the seam between
-  the two review jobs, and both validate it independently — `publish` re-runs the full
-  validation on what it receives rather than trusting a job output.
+  `analyze` and `publish`. Both validate it independently.
 
 ## Important flows
 
@@ -108,11 +108,11 @@ legacy profile. Each enabled capability runs as its own job on the runtimes the 
 requires, and `required` aggregates them, failing when any applicable dependency failed, was
 cancelled or was unexpectedly skipped.
 
-**A review.** On a change of base, `pending` must first mark the unchanged head pending.
-For other review events that job is skipped. `analyze` waits for `CI / required` on the
-reviewed commit, collects the diff, the reviewed files, the intent sources and the trusted
-base context, builds one prompt within
-a fixed budget, runs the pinned reviewer, and validates the reply. The report travels to
+**A review.** Every eligible review starts with `pending`, which marks the head commit
+pending. Only a successful write allows `analyze` to start. It waits for `CI / required` on
+the reviewed commit, collects the diff, the reviewed files, the intent sources and the trusted
+base context, builds one prompt within a fixed budget, runs the pinned reviewer, and validates
+the reply. The report travels to
 `publish` as a job output; `publish` re-validates it, writes the comments and the summary, and
 reports the status explicitly against the reviewed commit. [`ai-review.md`](ai-review.md)
 covers the behaviour in full.

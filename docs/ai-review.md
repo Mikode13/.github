@@ -59,17 +59,17 @@ succeeds for the same head commit. When that check fails or does not finish with
 minutes, the review stops without calling the reviewer, and its summary says why. A pull request
 that conflicts with its base branch stops it at once, because GitHub runs no CI on it.
 
-Changing the base keeps the head SHA. Before `Analyze` can start, `Mark pending` replaces
-the previous base's result on that SHA with `pending` under the same `AI Review / required`
-context. It has no checkout and no provider credential. If the write fails, analysis stays
-skipped and `Publish` reports a failure. Only a base change starts this job. A new commit
-has a new SHA and proceeds straight to analysis.
+Every review starts with `Mark pending`, which sets `AI Review / required` to `pending` on
+the head SHA. This includes new commits and pull requests marked ready after a base change
+in draft. In the latter case the SHA still carries the old base's result until this write.
+The job has no checkout and no provider credential. If the write fails, `Analyze` stays
+skipped and `Publish` reports a failure.
 
 The work is split across jobs that do not share credentials:
 
 | Job            | Credentials                                                    | Responsibility                                                               |
 | -------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `Mark pending` | GitHub token with only `statuses: write`                       | Invalidate the previous result on a base change                              |
+| `Mark pending` | GitHub token with only `statuses: write`                       | Mark the head pending before each review                                     |
 | `Analyze`      | Provider token from `ai-review`, read-only GitHub token        | Collect evidence and earlier findings, run the reviewer, validate the result |
 | `Publish`      | GitHub token with `pull-requests: write` and `statuses: write` | Revalidate, comment findings, update the summary, report the status          |
 

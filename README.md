@@ -406,10 +406,10 @@ sees: outcomes, findings, rechecks, and the evidence the reviewer receives.
 
 A caller runs on `pull_request_target`, so GitHub takes the caller from its default branch,
 never from the pull request. The analysis job belongs to the caller repository and declares
-its protected `ai-review` environment. On a base-branch change, a separate job first marks
-`AI Review / required` as `pending` on the unchanged head. It needs only `statuses: write`
-and reads no checkout. Neither this job nor publication gets the provider credential.
-A new commit skips the early write and cancels an older review.
+its protected `ai-review` environment. Every review first marks `AI Review / required` as `pending`
+on the head commit. This includes new commits and pull requests marked ready after a base
+change in draft. The write requires only `statuses: write` and no checkout. Neither this job
+nor publication gets the provider credential. A new review cancels the previous one.
 
 ```yaml
 name: AI Review
@@ -440,26 +440,20 @@ jobs:
   pending:
     name: Mark pending
     if: >-
-      github.event.action == 'edited' && github.event.changes.base &&
       github.event.pull_request.draft == false &&
-      github.event.pull_request.head.repo.full_name == github.repository
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.event.action != 'edited' || github.event.changes.base)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       statuses: write
     steps:
-      - name: Invalidate the previous base's review
+      - name: Mark the review pending
         uses: Mikode13/.github/ai-review/pending@<full commit SHA>
 
   analyze:
     name: Analyze
     needs: pending
-    # A skipped dependency is expected for ordinary reviews. A retarget needs a successful write.
-    if: >-
-      github.event.pull_request.draft == false &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      !cancelled() &&
-      (github.event.action != 'edited' || (github.event.changes.base && needs.pending.result == 'success'))
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     environment: ai-review

@@ -9,7 +9,7 @@ const read = path => readFileSync(join(root, path), 'utf8');
 
 const ready = 'github.event.pull_request.draft == false';
 const internal = 'github.event.pull_request.head.repo.full_name == github.repository';
-const baseChanged = 'github.event.changes.base';
+const startsReview = "(github.event.action != 'edited' || github.event.changes.base)";
 
 /** The caller in the README's setup, as a consumer copies it. */
 const readmeCaller = () => {
@@ -31,10 +31,15 @@ const callers = [
 ];
 
 for (const [name, caller] of callers) {
-	test(`${name} reviews again when the base branch changes, and on no other edit`, () => {
+	test(`${name} starts a fresh review when a retargeted draft is marked ready and on new commits`, () => {
 		const workflow = caller();
 
-		assert.match(workflow, /types:\n(?: +(?:- \w+|#.*)\n)*? +- edited\n/u);
+		// A base change while in draft starts no review. The next event has no changes.base.
+		const types = workflow.split('    types:\n')[1].split('\n\n')[0];
+		assert.deepEqual(
+			[...types.matchAll(/^ +- (\w+)$/gmu)].map(([, event]) => event),
+			['opened', 'reopened', 'ready_for_review', 'synchronize', 'edited'],
+		);
 		// An edit that starts no review must not cancel one in progress.
 		assert.match(
 			workflow,
@@ -44,34 +49,23 @@ for (const [name, caller] of callers) {
 }
 
 for (const [name, caller] of [...callers, ['the reusable workflow', reusable]]) {
-	test(`${name} marks only a change of base pending, without checkout or provider access`, () => {
+	test(`${name} marks every eligible review pending without checkout or provider access`, () => {
 		const workflow = caller();
-		const [pending] = jobConditions(workflow);
-		assert.equal(
-			pending,
-			`github.event.action == 'edited' && ${baseChanged} && ${ready} && ${internal}`,
-		);
-
 		const job = workflow.split('\n  pending:\n')[1].split('\n  analyze:\n')[0];
 		assert.match(job, /permissions:\n {6}statuses: write\n {4}steps:/u);
-		assert.doesNotMatch(job, /environment:|secrets\.|checkout|run:|with:/u);
+		assert.doesNotMatch(job, /environment:|secrets\.|checkout|run:|with:|continue-on-error:/u);
 		assert.match(job, /uses: Mikode13\/\.github\/ai-review\/pending@/u);
 	});
 
-	test(`${name} requires the write on retarget, accepts a skipped job on new commits and ignores other edits`, () => {
+	test(`${name} requires a successful pending write before analysis, even on ready_for_review`, () => {
 		const workflow = caller();
-		const [, analyze, publish] = jobConditions(workflow);
+		// With no status override, a failed or skipped dependency skips analysis.
 		assert.match(workflow, /\n {2}analyze:\n {4}name: Analyze\n {4}needs: pending\n/u);
-		// A status function overrides GitHub's implicit success() when pending was skipped.
-		assert.equal(
-			analyze,
-			`${ready} && ${internal} && !cancelled() && (github.event.action != 'edited' || (${baseChanged} && needs.pending.result == 'success'))`,
-		);
-		// A failed write must still reach the publisher, even though analysis was skipped.
-		assert.equal(
-			publish,
-			`always() && ${ready} && (github.event.action != 'edited' || ${baseChanged})`,
-		);
+		assert.deepEqual(jobConditions(workflow), [
+			`${ready} && ${internal} && ${startsReview}`,
+			// Publish even when the write failed, but leave drafts and metadata edits alone.
+			`always() && ${ready} && ${startsReview}`,
+		]);
 	});
 }
 
