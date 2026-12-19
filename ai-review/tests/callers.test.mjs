@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url';
 const root = join(fileURLToPath(new URL('.', import.meta.url)), '..', '..');
 const read = path => readFileSync(join(root, path), 'utf8');
 
-// What starts a review: anything but an edit, and an edit only when it changes the base branch.
+const ready = 'github.event.pull_request.draft == false';
+const internal = 'github.event.pull_request.head.repo.full_name == github.repository';
 const startsReview = "(github.event.action != 'edited' || github.event.changes.base)";
 
 /** The caller in the README's setup, as a consumer copies it. */
@@ -22,17 +23,23 @@ const jobConditions = workflow =>
 		(folded ?? inline).replace(/\s+/gu, ' ').trim(),
 	);
 
-for (const [name, caller] of [
+const selfCaller = () => read('.github/workflows/ai-review-self.yml');
+const reusable = () => read('.github/workflows/ai-review.yml');
+const callers = [
 	['the README caller', readmeCaller],
-	["this repository's caller", () => read('.github/workflows/ai-review-self.yml')],
-]) {
-	test(`${name} reviews again when the base branch changes, and on no other edit`, () => {
+	["this repository's caller", selfCaller],
+];
+
+for (const [name, caller] of callers) {
+	test(`${name} starts a fresh review when a retargeted draft is marked ready and on new commits`, () => {
 		const workflow = caller();
 
-		assert.match(workflow, /types:\n(?: +(?:- \w+|#.*)\n)*? +- edited\n/u);
-		const conditions = jobConditions(workflow);
-		assert.equal(conditions.length, 2, 'the analysis and the publication jobs');
-		for (const condition of conditions) assert.ok(condition.includes(startsReview), condition);
+		// A base change while in draft starts no review. The next event has no changes.base.
+		const types = workflow.split('    types:\n')[1].split('\n\n')[0];
+		assert.deepEqual(
+			[...types.matchAll(/^ +- (\w+)$/gmu)].map(([, event]) => event),
+			['opened', 'reopened', 'ready_for_review', 'synchronize', 'edited'],
+		);
 		// An edit that starts no review must not cancel one in progress.
 		assert.match(
 			workflow,
@@ -41,11 +48,36 @@ for (const [name, caller] of [
 	});
 }
 
-test('the reusable workflow runs neither job for an edit that keeps the base branch', () => {
-	const conditions = jobConditions(read('.github/workflows/ai-review.yml')).filter(condition =>
-		condition.includes('draft == false'),
-	);
+for (const [name, caller] of [...callers, ['the reusable workflow', reusable]]) {
+	test(`${name} marks every eligible review pending without checkout or provider access`, () => {
+		const workflow = caller();
+		const job = workflow.split('\n  pending:\n')[1].split('\n  analyze:\n')[0];
+		assert.match(job, /permissions:\n {6}statuses: write\n {4}steps:/u);
+		assert.doesNotMatch(job, /environment:|secrets\.|checkout|run:|with:|continue-on-error:/u);
+		assert.match(job, /uses: Mikode13\/\.github\/ai-review\/pending@/u);
+	});
 
-	assert.equal(conditions.length, 2);
-	for (const condition of conditions) assert.ok(condition.includes(startsReview), condition);
+	test(`${name} requires a successful pending write before analysis, even on ready_for_review`, () => {
+		const workflow = caller();
+		// With no status override, a failed or skipped dependency skips analysis.
+		assert.match(workflow, /\n {2}analyze:\n {4}name: Analyze\n {4}needs: pending\n/u);
+		assert.deepEqual(jobConditions(workflow), [
+			`${ready} && ${internal} && ${startsReview}`,
+			// Publish even when the write failed, but leave drafts and metadata edits alone.
+			`always() && ${ready} && ${startsReview}`,
+		]);
+	});
+}
+
+test('the self caller pins all three actions together and the reusable workflow uses the same pending action', () => {
+	const pins = [
+		...selfCaller().matchAll(/uses: Mikode13\/\.github\/ai-review\/(\w+)@([a-f0-9]{40})$/gmu),
+	];
+	assert.deepEqual(
+		pins.map(([, action]) => action),
+		['pending', 'analyze', 'publish'],
+	);
+	const sha = pins[0][2];
+	for (const [, , pin] of pins) assert.equal(pin, sha);
+	assert.ok(reusable().includes(`uses: Mikode13/.github/ai-review/pending@${sha}\n`));
 });

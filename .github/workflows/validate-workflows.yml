@@ -189,7 +189,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # This fixture runs under pull_request, with no environment or provider credential. It
-      # replaces only the CI check and the publisher's GitHub writes; both composite actions
+      # replaces the CI check and GitHub writes. All three composite actions
       # still execute through the runner, including their output and failure semantics.
       - name: Stub the CI check and status publication
         if: github.event_name == 'pull_request'
@@ -208,6 +208,19 @@ jobs:
           chmod +x "$RUNNER_TEMP/ai-review-smoke-bin/gh"
           echo "$RUNNER_TEMP/ai-review-smoke-bin" >> "$GITHUB_PATH"
           echo "AI_REVIEW_SMOKE_STATUS=$RUNNER_TEMP/ai-review-smoke-status" >> "$GITHUB_ENV"
+
+      - name: Mark the review pending
+        if: github.event_name == 'pull_request'
+        uses: ./ai-review/pending
+
+      - name: Verify the status before analysis
+        if: github.event_name == 'pull_request'
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          grep -Fq "api repos/${REPOSITORY}/statuses/${HEAD_SHA} -f state=pending -f context=AI Review / required " \
+            "$AI_REVIEW_SMOKE_STATUS"
 
       - name: Analyze a failing CI check without a provider credential
         if: github.event_name == 'pull_request'

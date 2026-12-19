@@ -194,6 +194,27 @@ scripts only through `env`, in the message of a pull request that conflicts with
 pushed straight to an integration branch is not in the diff of a pull request into it; it is
 reviewed in the branch's own pull request into `main`, which is diffed against `main` as before.
 A pull request reviewed against an integration branch and then retargeted to `main` would keep
-that review's status, so a caller also lists the `edited` event, runs both jobs for it only when
+that review's status, so a caller also lists the `edited` event, runs the review for it only when
 the base branch changed, and gives any other edit a concurrency group of its own, as the
 caller in the README shows.
+
+## Every review marks the head pending before analysis
+
+**Context.** [Issue #40](https://github.com/Mikode13/.github/issues/40) identified a gap
+in the base-branch change above. GitHub associates a status with the head SHA and context.
+Changing the base changes the diff without changing either key. A previous success could
+therefore remain visible throughout the next analysis, which can run for 50 minutes.
+
+A pull request can also pass review against an integration branch, return to draft, switch
+to `main` and become ready again. The edit happens while reviews are disabled. The later
+`ready_for_review` event carries no base change, so checking only `edited` misses this case.
+
+**Decision.** Every eligible review starts with [`pending`](../ai-review/pending/action.yml).
+This job writes `pending` to `AI Review / required` with only `statuses: write`. It reads
+no checkout and receives no provider credential. Pin all three actions together.
+
+**Consequences.** New commits incur one extra job and status write. A single prerequisite
+now covers every review, including when a draft becomes ready. A failed write stops analysis
+and the existing publisher reports a failed review. Drafts and metadata edits still start
+no review. The previous status can remain visible while GitHub schedules the job or if GitHub
+cannot accept status writes.
