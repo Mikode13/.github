@@ -1,7 +1,7 @@
 name: AI Review
 
 # pull_request_target loads this caller from main. The reviewed branch is only read as data.
-# Keep both actions pinned to the same reviewed revision of this repository.
+# Keep all three actions pinned to the same reviewed revision of this repository.
 on:
   pull_request_target:
     branches:
@@ -25,12 +25,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  pending:
+    name: Mark pending
+    if: >-
+      github.event.action == 'edited' && github.event.changes.base &&
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      - name: Invalidate the previous base's review
+        uses: Mikode13/.github/ai-review/pending@5c1129229a5b52a39981aecaf49cfca2472e34b2
+
   analyze:
     name: Analyze
+    needs: pending
+    # A skipped dependency is expected for ordinary reviews. A retarget needs a successful write.
     if: >-
       github.event.pull_request.draft == false &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      (github.event.action != 'edited' || github.event.changes.base)
+      !cancelled() &&
+      (github.event.action != 'edited' || (github.event.changes.base && needs.pending.result == 'success'))
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     environment: ai-review
@@ -44,7 +61,7 @@ jobs:
     steps:
       - name: Analyze the pull request
         id: review
-        uses: Mikode13/.github/ai-review/analyze@c1085679811ab868a7908d37e73d5043854b1266
+        uses: Mikode13/.github/ai-review/analyze@5c1129229a5b52a39981aecaf49cfca2472e34b2
         with:
           provider_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
 
@@ -62,7 +79,7 @@ jobs:
       statuses: write
     steps:
       - name: Publish the result
-        uses: Mikode13/.github/ai-review/publish@c1085679811ab868a7908d37e73d5043854b1266
+        uses: Mikode13/.github/ai-review/publish@5c1129229a5b52a39981aecaf49cfca2472e34b2
         with:
           analyze_result: ${{ needs.analyze.result }}
           report: ${{ needs.analyze.outputs.report }}

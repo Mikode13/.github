@@ -5,7 +5,7 @@ name: AI Review
 # never from the pull request. Nothing here executes code or configuration from the pull
 # request: its head is read as data.
 #
-# The caller grants the permissions the two jobs use, sets the concurrency group, and keeps the
+# The caller grants the permissions the three jobs use, sets the concurrency group, and keeps the
 # provider token in its `ai-review` environment. See the README, "Reusable AI review".
 on:
   workflow_call:
@@ -30,14 +30,31 @@ env:
   REVIEW_TIMEOUT_SECONDS: '900'
 
 jobs:
+  pending:
+    name: Mark pending
+    if: >-
+      github.event.action == 'edited' && github.event.changes.base &&
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      - name: Invalidate the previous base's review
+        uses: Mikode13/.github/ai-review/pending@5c1129229a5b52a39981aecaf49cfca2472e34b2
+
   # Reads the change and spends the provider credential. It has no write access anywhere, and
   # it never executes the pull request: the reviewer receives evidence, not a workspace.
   analyze:
     name: Analyze
+    needs: pending
+    # A skipped dependency is expected for ordinary reviews. A retarget needs a successful write.
     if: >-
       github.event.pull_request.draft == false &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      (github.event.action != 'edited' || github.event.changes.base)
+      !cancelled() &&
+      (github.event.action != 'edited' || (github.event.changes.base && needs.pending.result == 'success'))
     runs-on: ubuntu-24.04
     # Up to eleven minutes of waiting for CI, two reviewer turns of fifteen minutes, and setup.
     timeout-minutes: 50
