@@ -26,7 +26,7 @@ that proves they work:
 | Artifact                                             | What it is                                                                            |
 | ---------------------------------------------------- | ------------------------------------------------------------------------------------- |
 | `.github/workflows/*.yml` with `workflow_call`       | Reusable workflows: CI, release, plugin version, plugin release, superseded AI review |
-| `ai-review/analyze`, `ai-review/publish`             | Composite actions, with their behaviour in sibling ES modules                         |
+| `ai-review/*/action.yml`                             | Composite actions for review status, analysis and publication                         |
 | `docs-toolchain/`, `release-toolchain/`              | Dependency graphs frozen by their own lockfiles, installed at run time                |
 | `profile/`, `workflow-templates/`                    | Organization-level GitHub content                                                     |
 | `fixtures/`, `tests/`, `scripts/`, `ai-review/tests` | This repository's own validation                                                      |
@@ -55,6 +55,7 @@ ships instead of a hand-copied duplicate that can drift.
 | `.github/workflows/ci.yml`       | Resolving caller inputs into a capability set, running each enabled capability, aggregating `required` |
 | `.github/workflows/release.yml`  | Re-verifying release authorization through the API, rebuilding the artifact, publishing through OIDC   |
 | `.github/workflows/plugin-*.yml` | Plugin manifest versioning and release for the repositories that distribute plugins                    |
+| `ai-review/pending`              | Invalidating the previous review on a base change before analysis                                      |
 | `ai-review/analyze`              | Waiting for CI, collecting evidence, spending the provider credential, validating the report           |
 | `ai-review/publish`              | Re-validating that report, commenting findings, updating the summary, reporting the status             |
 | `docs-toolchain/`                | The exact formatter, Markdown linter and link checker the Documentation capability runs                |
@@ -63,12 +64,11 @@ ships instead of a hand-copied duplicate that can drift.
 
 Three boundaries carry the design.
 
-**The reviewer's two actions do not share credentials.** `analyze` holds the provider token
-through the caller's protected environment and has write access nowhere. `publish` holds
-`pull-requests: write` and `statuses: write` and never sees the token. Neither executes
-anything from the pull request: its head is checked out without persisted Git credentials and
-read as data. That split is the reason the reviewer is two actions rather than one, and it is
-a security boundary before it is a decomposition.
+**The reviewer's write jobs have no provider credential.** Only `analyze` holds the provider
+token through the caller's protected environment and it has no write access. `pending` has
+only `statuses: write` and reads no checkout. `publish` holds `pull-requests: write` and
+`statuses: write`. No job executes anything from the pull request. The analysis job checks
+out the head without persisted Git credentials and reads it as data.
 
 **A capability is resolved once, then obeyed.** `ci.yml` turns inputs — explicit capabilities
 or a retained legacy profile — into a capability set in a single `contract` job, and every
@@ -108,8 +108,10 @@ legacy profile. Each enabled capability runs as its own job on the runtimes the 
 requires, and `required` aggregates them, failing when any applicable dependency failed, was
 cancelled or was unexpectedly skipped.
 
-**A review.** `analyze` waits for `CI / required` on the reviewed commit, collects the diff,
-the reviewed files, the intent sources and the trusted base context, builds one prompt within
+**A review.** On a change of base, `pending` must first mark the unchanged head pending.
+For other review events that job is skipped. `analyze` waits for `CI / required` on the
+reviewed commit, collects the diff, the reviewed files, the intent sources and the trusted
+base context, builds one prompt within
 a fixed budget, runs the pinned reviewer, and validates the reply. The report travels to
 `publish` as a job output; `publish` re-validates it, writes the comments and the summary, and
 reports the status explicitly against the reviewed commit. [`ai-review.md`](ai-review.md)
@@ -146,7 +148,7 @@ real action.
   a claim about the new one is outside what that run can check. The first real check of a
   reviewer change is the next pull request after it merges.
 - **The superseded reusable AI review workflow is retained, not supported.** It stays for
-  callers still pinned to it; the two composite actions are the adopted path.
+  callers still pinned to it; the three composite actions are the adopted path.
 
 The operational hazards a change has to respect — how each toolchain is checked out and moved,
 why neither is a workspace member, why the integration project disables `fileParallelism` — are

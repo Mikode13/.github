@@ -383,7 +383,7 @@ exists in that action's own runtime behavior.
 
 ## AI review
 
-The two composite actions in [`ai-review/`](ai-review) implement the
+The three composite actions in [`ai-review/`](ai-review) implement the
 [automated pull request review standard](https://github.com/Mikode13/engineering/blob/main/standards/automated-pull-request-review.md).
 It reviews one exact pull request commit and reports the outcome as the commit status
 `AI Review / required`. Only a `BLOCKER` finding fails that status. `SHOULD FIX` and
@@ -391,11 +391,11 @@ It reviews one exact pull request commit and reports the outcome as the commit s
 already makes someone close before the merge, and one summary comment is updated in place on
 every review. The reviewer never approves, commits, resolves a conversation, or merges.
 
-The caller pins both actions to the same full commit SHA. The reviewer, its skill and policy
+The caller pins all three actions to the same full commit SHA. The reviewer, its skill and policy
 revisions, its model, and its harness version are frozen in that commit and change only
 through a reviewed pull request here. Existing callers of the reusable workflow at
 [`.github/workflows/ai-review.yml`](.github/workflows/ai-review.yml) retain their old pin;
-move them to the two actions when adopting this revision. A reusable workflow's environment
+move them to the three actions when adopting this revision. A reusable workflow's environment
 secret was empty in the `slop-lab` canary even though the repository environment had the
 token, so do not promote the old caller pattern to another repository.
 
@@ -406,9 +406,10 @@ sees: outcomes, findings, rechecks, and the evidence the reviewer receives.
 
 A caller runs on `pull_request_target`, so GitHub takes the caller from its default branch,
 never from the pull request. The analysis job belongs to the caller repository and declares
-its protected `ai-review` environment. The publication job has write permissions and no
-provider credential. Both call actions pinned to the same reviewed commit and a new commit
-cancels an older review:
+its protected `ai-review` environment. On a base-branch change, a separate job first marks
+`AI Review / required` as `pending` on the unchanged head. It needs only `statuses: write`
+and reads no checkout. Neither this job nor publication gets the provider credential.
+A new commit skips the early write and cancels an older review.
 
 ```yaml
 name: AI Review
@@ -436,12 +437,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  pending:
+    name: Mark pending
+    if: >-
+      github.event.action == 'edited' && github.event.changes.base &&
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      - name: Invalidate the previous base's review
+        uses: Mikode13/.github/ai-review/pending@<full commit SHA>
+
   analyze:
     name: Analyze
+    needs: pending
+    # A skipped dependency is expected for ordinary reviews. A retarget needs a successful write.
     if: >-
       github.event.pull_request.draft == false &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      (github.event.action != 'edited' || github.event.changes.base)
+      !cancelled() &&
+      (github.event.action != 'edited' || (github.event.changes.base && needs.pending.result == 'success'))
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     environment: ai-review
@@ -455,7 +473,7 @@ jobs:
     steps:
       - name: Analyze the pull request
         id: review
-        uses: Mikode13/.github/ai-review/analyze@<full commit SHA>
+        uses: Mikode13/.github/ai-review/analyze@<same full commit SHA>
         with:
           provider_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
 
@@ -479,7 +497,7 @@ jobs:
           report: ${{ needs.analyze.outputs.report }}
 ```
 
-Use the actual same full commit SHA in both `uses` lines, never a branch. The reviewer's
+Use the actual same full commit SHA in all three `uses` lines, never a branch. The reviewer's
 behaviour belongs to the pinned revision. This repository is public; the caller can refer to
 the pinned actions directly without configuring access to private actions.
 
@@ -489,7 +507,7 @@ The provider token, `CLAUDE_CODE_OAUTH_TOKEN`, belongs in an `ai-review` environ
 caller repository, with deployment branches limited to the default branch, and nowhere else.
 Any workflow a branch runs can read a repository or organization secret, but only a run from
 the default branch can declare that environment. Only the caller's analysis job declares it;
-the publication job holds the write permissions and no provider credential. If the credential
+the two jobs with write permissions receive no provider credential. If the credential
 is unavailable, the analysis returns an explicit `incomplete` result without invoking the
 provider, and the publication job reports a failing status.
 
@@ -522,9 +540,9 @@ commands again.
 
 ### Rollback
 
-Move the caller's pin to the previous SHA. Nothing else changes, because the reviewer travels
-with the workflow revision. To stop reviewing a repository, remove its caller; no check waits
-for the workflow, because nothing requires the status yet.
+Restore the previous caller and its pins together. Revisions before the introduction of
+`pending` only provide `analyze` and `publish`. To stop reviewing a repository, remove its
+caller. No check waits for the workflow because nothing requires the status yet.
 
 ## Developing the workflows
 

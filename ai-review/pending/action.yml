@@ -1,0 +1,19 @@
+# The caller runs this only for an edited event that changes the base branch.
+name: Mark a pull request review pending
+description: Replace the previous base's review status on the unchanged head before analysis.
+runs:
+  using: composite
+  steps:
+    - name: Mark the review pending
+      env:
+        GH_TOKEN: ${{ github.token }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        REPOSITORY: ${{ github.repository }}
+      run: |
+        gh api "repos/${REPOSITORY}/statuses/${HEAD_SHA}" \
+          -f state=pending \
+          -f context='AI Review / required' \
+          -f description='Base branch changed. Waiting for a new review.' \
+          -f target_url="${GITHUB_SERVER_URL}/${REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
+          > /dev/null
+      shell: bash

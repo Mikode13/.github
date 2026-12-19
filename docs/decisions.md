@@ -194,6 +194,23 @@ scripts only through `env`, in the message of a pull request that conflicts with
 pushed straight to an integration branch is not in the diff of a pull request into it; it is
 reviewed in the branch's own pull request into `main`, which is diffed against `main` as before.
 A pull request reviewed against an integration branch and then retargeted to `main` would keep
-that review's status, so a caller also lists the `edited` event, runs both jobs for it only when
+that review's status, so a caller also lists the `edited` event, runs the review for it only when
 the base branch changed, and gives any other edit a concurrency group of its own, as the
 caller in the README shows.
+
+## A change of base invalidates the previous review before analysis
+
+**Context.** [Issue #40](https://github.com/Mikode13/.github/issues/40) identified a gap
+in the base-branch change above. GitHub associates a status with the head SHA and context.
+Changing the base changes the diff without changing either key. A previous success could
+therefore remain visible throughout the next analysis, which can run for 50 minutes.
+
+**Decision.** On a base change that starts an internal, non-draft review, run
+[`pending`](../ai-review/pending/action.yml) in a separate job before `analyze`. It writes
+`pending` to `AI Review / required` with only `statuses: write`. It reads no checkout and
+receives no provider credential. Pin all three actions together.
+
+**Consequences.** A failed write stops analysis and the existing publisher reports a failed
+review. Other edits still leave the running review alone. A new commit has its own status
+key and skips this job. The previous status can still be visible while GitHub schedules the
+job or if GitHub is unable to accept status writes.
