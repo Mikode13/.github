@@ -30,6 +30,7 @@ env:
   REVIEW_TIMEOUT_SECONDS: '900'
 
 jobs:
+  # Keep the write at the workflow's own revision. The caller tests compare it with the action.
   pending:
     name: Mark pending
     if: >-
@@ -42,7 +43,18 @@ jobs:
       statuses: write
     steps:
       - name: Mark the review pending
-        uses: Mikode13/.github/ai-review/pending@aebf36faf7cf24950ea22a9ba9470fd8ee514db6
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          gh api "repos/${REPOSITORY}/statuses/${HEAD_SHA}" \
+            -f state=pending \
+            -f context='AI Review / required' \
+            -f description='Waiting for the review to finish.' \
+            -f target_url="${GITHUB_SERVER_URL}/${REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
+            > /dev/null
+        shell: bash
 
   # Reads the change and spends the provider credential. It has no write access anywhere, and
   # it never executes the pull request: the reviewer receives evidence, not a workspace.

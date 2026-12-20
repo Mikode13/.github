@@ -25,12 +25,19 @@ const jobConditions = workflow =>
 
 const selfCaller = () => read('.github/workflows/ai-review-self.yml');
 const reusable = () => read('.github/workflows/ai-review.yml');
+const pendingJob = workflow => workflow.split('\n  pending:\n')[1].split(/\n {2}(?=\S)/u)[0];
 const callers = [
 	['the README caller', readmeCaller],
 	["this repository's caller", selfCaller],
 ];
 
 for (const [name, caller] of callers) {
+	test(`${name} delegates the pending write to the shared action`, () => {
+		const job = pendingJob(caller());
+		assert.doesNotMatch(job, /run:/u);
+		assert.match(job, /uses: Mikode13\/\.github\/ai-review\/pending@/u);
+	});
+
 	test(`${name} starts a fresh review when a retargeted draft is marked ready and on new commits`, () => {
 		const workflow = caller();
 
@@ -50,11 +57,9 @@ for (const [name, caller] of callers) {
 
 for (const [name, caller] of [...callers, ['the reusable workflow', reusable]]) {
 	test(`${name} marks every eligible review pending without checkout or provider access`, () => {
-		const workflow = caller();
-		const job = workflow.split('\n  pending:\n')[1].split('\n  analyze:\n')[0];
+		const job = pendingJob(caller());
 		assert.match(job, /permissions:\n {6}statuses: write\n {4}steps:/u);
-		assert.doesNotMatch(job, /environment:|secrets\.|checkout|run:|with:|continue-on-error:/u);
-		assert.match(job, /uses: Mikode13\/\.github\/ai-review\/pending@/u);
+		assert.doesNotMatch(job, /environment:|secrets\.|checkout|with:|continue-on-error:/u);
 	});
 
 	test(`${name} requires a successful pending write and checks the repository again before analysis`, () => {
@@ -70,7 +75,15 @@ for (const [name, caller] of [...callers, ['the reusable workflow', reusable]]) 
 	});
 }
 
-test('the self caller pins all three actions together and the reusable workflow uses the same pending action', () => {
+test('the reusable workflow embeds the pending action steps at its own revision', () => {
+	const job = pendingJob(reusable());
+	assert.doesNotMatch(job, /\buses:/u);
+	const steps = job.split('\n    steps:\n')[1].trimEnd().replace(/^ {2}/gmu, '');
+	const action = read('ai-review/pending/action.yml').split('\n  steps:\n')[1].trimEnd();
+	assert.equal(steps, action);
+});
+
+test('the self caller pins all three actions together', () => {
 	const pins = [
 		...selfCaller().matchAll(/uses: Mikode13\/\.github\/ai-review\/(\w+)@([a-f0-9]{40})$/gmu),
 	];
@@ -80,5 +93,4 @@ test('the self caller pins all three actions together and the reusable workflow 
 	);
 	const sha = pins[0][2];
 	for (const [, , pin] of pins) assert.equal(pin, sha);
-	assert.ok(reusable().includes(`uses: Mikode13/.github/ai-review/pending@${sha}\n`));
 });

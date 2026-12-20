@@ -148,7 +148,9 @@ real action.
   a claim about the new one is outside what that run can check. The first real check of a
   reviewer change is the next pull request after it merges.
 - **The superseded reusable AI review workflow is retained, not supported.** It stays for
-  callers still pinned to it; the three composite actions are the adopted path.
+  callers still pinned to it. It embeds the pending status write so the workflow SHA also
+  fixes the code that runs before analysis, without a checkout. `ai-review/tests/callers.test.mjs`
+  compares the embedded steps with the composite action. New callers pin all three actions.
 
 The operational hazards a change has to respect — how each toolchain is checked out and moved,
 why neither is a workspace member, why the integration project disables `fileParallelism` — are
