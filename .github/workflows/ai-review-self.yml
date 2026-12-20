@@ -37,7 +37,7 @@ jobs:
       statuses: write
     steps:
       - name: Mark the review pending
-        uses: Mikode13/.github/ai-review/pending@aebf36faf7cf24950ea22a9ba9470fd8ee514db6
+        uses: Mikode13/.github/ai-review/pending@c58e9d554296fea19e0eb493f6bd0abb035c6813
 
   analyze:
     name: Analyze
@@ -57,7 +57,7 @@ jobs:
     steps:
       - name: Analyze the pull request
         id: review
-        uses: Mikode13/.github/ai-review/analyze@aebf36faf7cf24950ea22a9ba9470fd8ee514db6
+        uses: Mikode13/.github/ai-review/analyze@c58e9d554296fea19e0eb493f6bd0abb035c6813
         with:
           provider_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
 
@@ -75,7 +75,7 @@ jobs:
       statuses: write
     steps:
       - name: Publish the result
-        uses: Mikode13/.github/ai-review/publish@aebf36faf7cf24950ea22a9ba9470fd8ee514db6
+        uses: Mikode13/.github/ai-review/publish@c58e9d554296fea19e0eb493f6bd0abb035c6813
         with:
           analyze_result: ${{ needs.analyze.result }}
           report: ${{ needs.analyze.outputs.report }}
