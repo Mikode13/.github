@@ -3,7 +3,7 @@
 How the [AI review actions](../ai-review) behave, as observed in the pilot in
 `Mikode13/slop-lab` before they moved here. The README's
 [AI review](../README.md#ai-review) section covers adopting them; this document covers what a
-reviewed pull request sees. The caller pins both actions to the same commit; their source is
+reviewed pull request sees. The caller pins all three actions to the same commit; their source is
 the authority when this text and the implementation disagree.
 
 ## Frozen configuration
@@ -47,7 +47,7 @@ now say the same thing. A repository adopting this revision needs its architectu
 The review runs for an internal, non-draft pull request targeting `main`, or another branch the
 caller lists, when the pull request
 is opened, reopened, marked ready, receives a new commit, or changes its base branch. A change
-of base branch changes the reviewed diff, so the caller lists the `edited` event and both jobs
+of base branch changes the reviewed diff, so the caller lists the `edited` event and the jobs
 run for it only when the edit changes the base branch. An edit of the title or the description
 starts no review, and it runs under a concurrency group of its own, so it cancels none in
 progress. It is triggered by
@@ -59,12 +59,19 @@ succeeds for the same head commit. When that check fails or does not finish with
 minutes, the review stops without calling the reviewer, and its summary says why. A pull request
 that conflicts with its base branch stops it at once, because GitHub runs no CI on it.
 
+Every review starts with `Mark pending`, which sets `AI Review / required` to `pending` on
+the head SHA. This includes new commits and pull requests marked ready after a base change
+in draft. In the latter case the SHA still carries the old base's result until this write.
+The job has no checkout and no provider credential. If the write fails, `Analyze` stays
+skipped and `Publish` reports a failure.
+
 The work is split across jobs that do not share credentials:
 
-| Job       | Credentials                                                    | Responsibility                                                               |
-| --------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `Analyze` | Provider token from `ai-review`, read-only GitHub token        | Collect evidence and earlier findings, run the reviewer, validate the result |
-| `Publish` | GitHub token with `pull-requests: write` and `statuses: write` | Revalidate, comment findings, update the summary, report the status          |
+| Job            | Credentials                                                    | Responsibility                                                               |
+| -------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `Mark pending` | GitHub token with only `statuses: write`                       | Mark the head pending before each review                                     |
+| `Analyze`      | Provider token from `ai-review`, read-only GitHub token        | Collect evidence and earlier findings, run the reviewer, validate the result |
+| `Publish`      | GitHub token with `pull-requests: write` and `statuses: write` | Revalidate, comment findings, update the summary, report the status          |
 
 `Analyze` checks out the pull request head without persisted Git credentials and reads it as
 data: nothing from it runs, and the reviewer starts in a separate work directory. The
@@ -92,17 +99,18 @@ commit, so the job reports the outcome explicitly, as the commit status
 
 This repository uses [its own caller](../.github/workflows/ai-review-self.yml) to review
 non-draft internal pull requests to `main`. The caller runs from `main` under
-`pull_request_target` and pins both actions to the same immutable commit. Its analysis job
+`pull_request_target` and pins all three actions to the same immutable commit. Its analysis job
 uses the protected `ai-review` environment, whose deployment branches are restricted to
-`main`; its publication job has no provider token. Store `CLAUDE_CODE_OAUTH_TOKEN` as an
+`main`; neither job with write access has a provider token. Store `CLAUDE_CODE_OAUTH_TOKEN` as an
 environment secret in this repository before activating the caller. A repository or
 organization secret can be read by untrusted branch workflows and must not be used here.
 
-The caller can run only after this workflow is merged to `main`. Both actions pin the
-merged commit of the actions pull request. When moving the pins after another squash merge,
-use the resulting commit on `main`. Then create or update a separate, non-draft test pull
-request to trigger a real review. The `AI Review / required` commit status is advisory until
-GitHub can require it from a source a branch cannot impersonate. Keep it out of the shared
+The caller can run only after this workflow is merged to `main`. When introducing an action
+and its caller together, pin all three actions to the commit that contains the actions.
+After the squash merge, move all three pins to the resulting commit on `main`. Then create
+or update a separate, non-draft test pull request to trigger a real review. The
+`AI Review / required` commit status is advisory until GitHub can require it from a source
+a branch cannot impersonate. Keep it out of the shared
 `required-ci` ruleset; the review conversations still require resolution.
 
 ## Evidence, not a workspace
@@ -288,9 +296,9 @@ any other reviewed content.
 
 ## Known limitations
 
-- A pull request from a fork is not reviewed. `pull_request_target` would let its run read the
-  environment, so `Analyze` refuses a fork before it starts and `Publish` reports a failing
-  status; the reviewer assumes same-repository branches.
+- On a pull request from a fork, `Mark pending` skips the write. `Analyze` independently
+  checks the head repository before it can access the `ai-review` environment, even though
+  it already requires a successful pending write. `Publish` reports a failing status.
 - A reviewed file over 65,536 bytes, or a Markdown file over 131,072 bytes, makes the run
   `incomplete`, unless the pull request adds it and the diff shows it as text, or it is a
   lockfile or `docs/decisions.md`.

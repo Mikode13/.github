@@ -1,7 +1,7 @@
 name: AI Review
 
 # pull_request_target loads this caller from main. The reviewed branch is only read as data.
-# Keep both actions pinned to the same reviewed revision of this repository.
+# Keep all three actions pinned to the same reviewed revision of this repository.
 on:
   pull_request_target:
     branches:
@@ -25,12 +25,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  analyze:
-    name: Analyze
+  pending:
+    name: Mark pending
     if: >-
       github.event.pull_request.draft == false &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       (github.event.action != 'edited' || github.event.changes.base)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      - name: Mark the review pending
+        uses: Mikode13/.github/ai-review/pending@aebf36faf7cf24950ea22a9ba9470fd8ee514db6
+
+  analyze:
+    name: Analyze
+    needs: pending
+    # Keep the fork check on the job that receives the provider token.
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     environment: ai-review
@@ -44,7 +57,7 @@ jobs:
     steps:
       - name: Analyze the pull request
         id: review
-        uses: Mikode13/.github/ai-review/analyze@c1085679811ab868a7908d37e73d5043854b1266
+        uses: Mikode13/.github/ai-review/analyze@aebf36faf7cf24950ea22a9ba9470fd8ee514db6
         with:
           provider_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
 
@@ -62,7 +75,7 @@ jobs:
       statuses: write
     steps:
       - name: Publish the result
-        uses: Mikode13/.github/ai-review/publish@c1085679811ab868a7908d37e73d5043854b1266
+        uses: Mikode13/.github/ai-review/publish@aebf36faf7cf24950ea22a9ba9470fd8ee514db6
         with:
           analyze_result: ${{ needs.analyze.result }}
           report: ${{ needs.analyze.outputs.report }}

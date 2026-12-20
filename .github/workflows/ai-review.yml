@@ -5,7 +5,7 @@ name: AI Review
 # never from the pull request. Nothing here executes code or configuration from the pull
 # request: its head is read as data.
 #
-# The caller grants the permissions the two jobs use, sets the concurrency group, and keeps the
+# The caller grants the permissions the three jobs use, sets the concurrency group, and keeps the
 # provider token in its `ai-review` environment. See the README, "Reusable AI review".
 on:
   workflow_call:
@@ -30,14 +30,39 @@ env:
   REVIEW_TIMEOUT_SECONDS: '900'
 
 jobs:
-  # Reads the change and spends the provider credential. It has no write access anywhere, and
-  # it never executes the pull request: the reviewer receives evidence, not a workspace.
-  analyze:
-    name: Analyze
+  # Keep the write at the workflow's own revision. The caller tests compare it with the action.
+  pending:
+    name: Mark pending
     if: >-
       github.event.pull_request.draft == false &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       (github.event.action != 'edited' || github.event.changes.base)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      - name: Mark the review pending
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          gh api "repos/${REPOSITORY}/statuses/${HEAD_SHA}" \
+            -f state=pending \
+            -f context='AI Review / required' \
+            -f description='Waiting for the review to finish.' \
+            -f target_url="${GITHUB_SERVER_URL}/${REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
+            > /dev/null
+        shell: bash
+
+  # Reads the change and spends the provider credential. It has no write access anywhere, and
+  # it never executes the pull request: the reviewer receives evidence, not a workspace.
+  analyze:
+    name: Analyze
+    needs: pending
+    # Keep the fork check on the job that receives the provider token.
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     # Up to eleven minutes of waiting for CI, two reviewer turns of fifteen minutes, and setup.
     timeout-minutes: 50
