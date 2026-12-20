@@ -296,9 +296,9 @@ any other reviewed content.
 
 ## Known limitations
 
-- A pull request from a fork is not reviewed. `pull_request_target` would let its run read the
-  environment, so `Analyze` refuses a fork before it starts and `Publish` reports a failing
-  status; the reviewer assumes same-repository branches.
+- On a pull request from a fork, `Mark pending` skips the write. `Analyze` independently
+  checks the head repository before it can access the `ai-review` environment, even though
+  it already requires a successful pending write. `Publish` reports a failing status.
 - A reviewed file over 65,536 bytes, or a Markdown file over 131,072 bytes, makes the run
   `incomplete`, unless the pull request adds it and the diff shows it as text, or it is a
   lockfile or `docs/decisions.md`.

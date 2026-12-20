@@ -57,12 +57,13 @@ for (const [name, caller] of [...callers, ['the reusable workflow', reusable]]) 
 		assert.match(job, /uses: Mikode13\/\.github\/ai-review\/pending@/u);
 	});
 
-	test(`${name} requires a successful pending write before analysis, even on ready_for_review`, () => {
+	test(`${name} requires a successful pending write and checks the repository again before analysis`, () => {
 		const workflow = caller();
 		// With no status override, a failed or skipped dependency skips analysis.
 		assert.match(workflow, /\n {2}analyze:\n {4}name: Analyze\n {4}needs: pending\n/u);
 		assert.deepEqual(jobConditions(workflow), [
 			`${ready} && ${internal} && ${startsReview}`,
+			internal,
 			// Publish even when the write failed, but leave drafts and metadata edits alone.
 			`always() && ${ready} && ${startsReview}`,
 		]);

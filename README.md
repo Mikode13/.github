@@ -454,6 +454,8 @@ jobs:
   analyze:
     name: Analyze
     needs: pending
+    # Keep the fork check on the job that receives the provider token.
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     environment: ai-review

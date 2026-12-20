@@ -49,6 +49,8 @@ jobs:
   analyze:
     name: Analyze
     needs: pending
+    # Keep the fork check on the job that receives the provider token.
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     # Up to eleven minutes of waiting for CI, two reviewer turns of fifteen minutes, and setup.
     timeout-minutes: 50
