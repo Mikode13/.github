@@ -731,7 +731,7 @@ test('a review that left part of the diff unread is incomplete, and says which f
 				unread: { total: 23, first: ['src/<b>@team.js', 'src/other.js'] },
 				unreadOptional: { total: 1, first: ['pnpm-lock.yaml'] },
 				notShown: { total: 1, first: ['assets/image.png'] },
-				lostCandidates: { total: 1, first: ['C2: src/a.js:9, a race'] },
+				lostCandidates: { total: 3, first: ['C2: src/a.js:9, a race'] },
 				instructionsSummarized: true,
 			},
 		},
@@ -748,7 +748,10 @@ test('a review that left part of the diff unread is incomplete, and says which f
 	assert.match(section, /did not open the diff of `pnpm-lock\.yaml` either/u);
 	assert.match(section, /content of `assets\/image\.png` is binary/u);
 	assert.match(section, /from a summary of its instructions/u);
-	assert.match(section, /not decided in the last: C2: src\/a\.js:9, a race/u);
+	assert.match(
+		section,
+		/not decided in the last: C2: src\/a\.js:9, a race\n- 3 such notes in all/u,
+	);
 });
 
 test('a report that does not say what was read is never taken as a complete review', () => {

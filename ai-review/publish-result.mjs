@@ -405,6 +405,9 @@ const uncovered = coverage => [
 	...(coverage?.lostCandidates?.first ?? []).map(
 		note => `- Noted or found in the first pass, and not decided in the last: ${sanitize(note)}`,
 	),
+	...(coverage?.lostCandidates?.total > coverage?.lostCandidates?.first.length
+		? [`- ${String(coverage.lostCandidates.total)} such notes in all; the rest do not fit here.`]
+		: []),
 ];
 
 function renderSummary(report, planned) {

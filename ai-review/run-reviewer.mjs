@@ -165,14 +165,17 @@ function candidatesIn(stderr) {
 	return candidates;
 }
 
-/** What each finding of a reply says and where, read with care because the reply may be invalid. */
+/**
+ * What each finding of a reply says and where, or null when the reply, which may be invalid, does
+ * not let every one of them be told.
+ */
 function findingsIn(reply) {
-	const findings = Array.isArray(reply?.findings) ? reply.findings : [];
-	return findings
-		.filter(finding => typeof finding?.title === 'string')
-		.map(({ severity, title, location }) =>
-			[severity, location?.path, title].filter(part => typeof part === 'string').join(', '),
-		);
+	const findings = reply?.findings;
+	if (!Array.isArray(findings) || findings.some(finding => typeof finding?.title !== 'string'))
+		return null;
+	return findings.map(({ severity, title, location }) =>
+		[severity, location?.path, title].filter(part => typeof part === 'string').join(', '),
+	);
 }
 
 /** Turns one completed turn into either a validated result or the reasons it was rejected. */
@@ -323,7 +326,7 @@ included, and open again what you need to be sure.`,
 			: []),
 		...(unread.length > 0
 			? [
-					`The first pass never opened these parts of the diff. Read each one, whole. You need not read
+					`The first pass did not cover these parts of the diff. Read each one, whole. You need not read
 the other parts again:\n${list(unread.map(({ name }) => name))}`,
 				]
 			: []),
@@ -369,7 +372,8 @@ if (!process.env.CLAUDE_CODE_OAUTH_TOKEN) {
 	let attempt = interpret(await runTurn(promptPath, timeoutMs));
 	cover(attempt);
 	const replied = typeof attempt.reply === 'string' && attempt.reply.trim() !== '';
-	const unread = unreadParts().filter(({ required }) => required);
+	const unreadNow = () => unreadParts().filter(({ required }) => required);
+	let unread = unreadNow();
 	lost = replied ? lostCandidates(attempt.result, attempt.candidates) : [];
 	summarized = attempt.compacted === true;
 
@@ -377,6 +381,12 @@ if (!process.env.CLAUDE_CODE_OAUTH_TOKEN) {
 	// run, and asking again would spend the provider twice on the same failure. A compacted turn
 	// always gets one, because its result was given without its instructions in full.
 	const again = summarized || unread.length > 0;
+	// What it found in the parts it opened cannot be told from a reply that does not say it, so the
+	// second pass reads them again.
+	if (again && !attempt.findings) {
+		covered.clear();
+		unread = unreadNow();
+	}
 	// A second pass replaces the first result, so it has to say what became of each finding of it.
 	const found = (again ? (attempt.findings ?? []) : []).map((note, index) => ({
 		id: `FOUND-${String(index + 1)}`,
@@ -450,8 +460,18 @@ if (!process.env.CLAUDE_CODE_OAUTH_TOKEN) {
 // from it again.
 const unread = unreadParts();
 const pathsOf = parts => [...new Set(parts.flatMap(({ paths }) => paths))];
-// A list the pull request can make as long as it likes is cut, and its length kept.
-const capped = items => ({ total: items.length, first: items.slice(0, 200) });
+// A list the pull request can make as long as it likes is cut, and its length kept. It travels in
+// the report, so its size is bounded and not only its length.
+const capped = items => {
+	const first = [];
+	let size = 0;
+	for (const item of items.slice(0, 200)) {
+		size += bytes(JSON.stringify(item)) + 1;
+		if (size > 4_000) break;
+		first.push(item);
+	}
+	return { total: items.length, first };
+};
 const coverage = {
 	complete: !unread.some(({ required }) => required) && lost.length === 0 && !summarized,
 	unread: capped(pathsOf(unread.filter(({ required }) => required))),
@@ -483,11 +503,12 @@ const report = {
 const serialized = JSON.stringify(report);
 writeFileSync(join(workDirectory, 'review-report.json'), JSON.stringify(report, null, 2));
 
-// A job output is capped near 1 MB, so an oversized report is replaced by the fact that it was
+// The publisher receives the report in one environment variable, which Linux caps at 131,072 bytes,
+// its name included. A job output is capped near 1 MB. So an oversized report is replaced by the fact that it was
 // oversized rather than truncated into something the publisher would fail to parse. Every other
 // field is kept from the report itself, so a field added to one shape reaches the other.
 const deliverable =
-	bytes(serialized) > 900_000
+	bytes(serialized) > 120_000
 		? JSON.stringify({
 				...report,
 				valid: false,

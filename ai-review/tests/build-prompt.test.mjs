@@ -674,7 +674,7 @@ test('a report too large to hand over keeps every field except the result', () =
 		{
 			source: { ref: 'src/small.js', revision: head },
 			kind: 'inspected',
-			observation: 'x'.repeat(950_000),
+			observation: 'x'.repeat(125_000),
 		},
 	];
 	const { report, output } = runReviewer(answering(JSON.stringify(large)));
@@ -815,7 +815,7 @@ test('a part left unread starts a second pass that is told which one', () => {
 	assert.equal(report.outcome, 'clean');
 	assert.equal(report.coverage.complete, true);
 	assert.ok(second.startsWith(prompt), 'the second pass lacks what the first one had');
-	assert.match(second, /never opened these parts of the diff[^:]*:\n- changes\/002\.diff\n\n/u);
+	assert.match(second, /did not cover these parts of the diff[^:]*:\n- changes\/002\.diff\n\n/u);
 	const [, label, quoted] =
 		/Its reply:\n<<(UNTRUSTED-[\w-]+) reply of the first pass>>\n(.*)\n<<END \1>>$/u.exec(second);
 	assert.equal(quoted, response);
@@ -932,6 +932,43 @@ test('a second pass has to say what became of each finding of the first', () => 
 			outcome === 'clean' ? [] : ['SHOULD FIX, src/a.js, It leaks'],
 		);
 	}
+});
+
+test('a first reply that cannot be read covers nothing, so the second pass reads it all', () => {
+	const clean = JSON.stringify(cleanResult());
+	for (const response of [
+		'{"findings": [',
+		'{"version": 1, "findings": [{"problem": "A leak."}]}',
+	]) {
+		const first = { response, filesRead: ['changes/001.diff'] };
+
+		// Reading only what the first pass left open says nothing of what that pass had found.
+		const partial = runReviewer(
+			answering(first, { response: clean, filesRead: ['changes/002.diff'] }),
+			inParts,
+		);
+		assert.equal(partial.report.outcome, 'incomplete');
+		assert.deepEqual(partial.report.coverage.unread.first, ['src/a.js']);
+		assert.match(
+			readFileSync(join(partial.directories.work, 'prompt-1.txt'), 'utf8'),
+			/parts of the diff[^:]*:\n- changes\/001\.diff\n- changes\/002\.diff\n\n/u,
+		);
+
+		const whole = runReviewer(
+			answering(first, { response: clean, filesRead: ['changes/001.diff', 'changes/002.diff'] }),
+			inParts,
+		);
+		assert.equal(whole.report.outcome, 'clean');
+	}
+});
+
+test('the lists of the coverage stay small whatever the pull request holds', () => {
+	const filesRead = Array.from({ length: 500 }, (_, file) => `head/${'d'.repeat(200)}/${file}.js`);
+	const { report } = runReviewer(answering({ response: JSON.stringify(cleanResult()), filesRead }));
+
+	assert.equal(report.coverage.filesRead.total, 500);
+	assert.ok(JSON.stringify(report.coverage.filesRead.first).length <= 4_000);
+	assert.ok(report.coverage.filesRead.first.length > 0);
 });
 
 test('a compacted review is checked by a pass that has its instructions, and never stands alone', () => {

@@ -167,7 +167,8 @@ token takes at least one byte, so a part always comes back whole, and an opened 
 and each part that continues a file says which one and from what line.
 
 A review that leaves a part unread gets a second pass, which receives the same prompt, the first
-result and the parts to read. If one is still unread at the end, the outcome is `incomplete`, with
+result and the parts to read. Only what the turns behind the final result opened counts, and a
+first reply whose findings cannot be read covers nothing, so the second pass reads every part. If one is still unread at the end, the outcome is `incomplete`, with
 the findings it reached, and the summary names the files. A lockfile is the exception: its diff has
 parts of its own, and leaving them unread is reported without making the review incomplete.
 
@@ -314,6 +315,9 @@ any other reviewed content.
   job summary lists what it opened.
 - The list of changed files travels in the prompt whole, so a pull request with tens of thousands
   of files can still be too large for it.
+- A report over 120,000 bytes is replaced by an `incomplete` one that says it was too large, because
+  the publisher receives it in one environment variable.
+  [Issue #29](https://github.com/Mikode13/.github/issues/29) tracks a better transport.
 - The runner does not normalize intent. It supplies the closing issue and the description and
   asks the reviewer to resolve the change contract itself, rather than guessing which prose is
   an acceptance criterion.
