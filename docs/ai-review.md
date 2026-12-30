@@ -161,9 +161,9 @@ What is left is a wrong answer, which is why the result is validated twice and a
 A result can say that everything was covered when it was not, so the runner takes what the agent
 read from the calls it made, which `harness-cli` reports, and not from its answer.
 
-A diff over the inline limit is written in parts of at most about 40,000 bytes. Claude Code answers
-a longer file with its first page and counts it as read, so only a part that fits in one answer
-tells an opened file from a read one. Small diffs share a part, a large one is spread over several,
+A diff over the inline limit is written in parts of at most 24,000 bytes. Claude Code returns up to
+25,000 tokens of a file, and answers a longer one with its first page and counts it as read. A
+token takes at least one byte, so a part always comes back whole, and an opened part is a read one. Small diffs share a part, a large one is spread over several,
 and each part that continues a file says which one and from what line.
 
 A review that leaves a part unread gets a second pass, which receives the same prompt, the first
@@ -171,9 +171,12 @@ result and the parts to read. If one is still unread at the end, the outcome is 
 the findings it reached, and the summary names the files. A lockfile is the exception: its diff has
 parts of its own, and leaving them unread is reported without making the review incomplete.
 
-A compaction can lose a problem seen early. The reviewer writes each candidate down in a message as
-it finds it, and after a compaction the runner checks that the result gives every one a
-disposition. A second pass decides the ones that are missing. The job summary lists the files the
+A compaction replaces the whole prompt with a summary, the trust rules and the result contract
+included, and can lose a problem seen early. So a compacted review always gets a second pass, which
+has the prompt again and checks the first result against it. The reviewer also writes each candidate
+down in a message as it finds it. The runner gives the second pass those the first result does not
+decide, each under an ID of its own, and looks for them in the new one. A candidate still undecided,
+or a second pass that is compacted as well, makes the review `incomplete`. The job summary lists the files the
 agent opened and how many times its context was compacted.
 
 ### What the diff cannot hide
@@ -215,7 +218,7 @@ Built for three merged pull requests with this revision and the previous one, on
 | [harness-cli#37](https://github.com/Mikode13/harness-cli/pull/37)   | 30,780 bytes  | 255,170 bytes                        | 188,457 bytes |
 | [harness-docs#16](https://github.com/Mikode13/harness-docs/pull/16) | 32,280 bytes  | 269,184 bytes                        | 228,622 bytes |
 
-The diff of the first one is read in 17 parts. No real review has run with this revision yet, so
+The diff of the first one is read in 24 parts. No real review has run with this revision yet, so
 its time, its tokens and the quality of its findings are not measured.
 
 ## Outcomes

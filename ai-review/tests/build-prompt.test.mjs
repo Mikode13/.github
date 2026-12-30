@@ -782,6 +782,7 @@ test('a review that opened every part it needs is complete, and says what it rea
 		unread: { total: 0, first: [] },
 		unreadOptional: { total: 1, first: ['pnpm-lock.yaml'] },
 		lostCandidates: { total: 0, first: [] },
+		instructionsSummarized: false,
 		filesRead: { total: 3, first: ['changes/001.diff', 'changes/002.diff', 'head/src/a.js'] },
 		compactions: 0,
 	});
@@ -841,18 +842,73 @@ const notes = 'Reading.\nCANDIDATE C1: src/a.js:3, a leak\nCANDIDATE C2: src/a.j
 
 test('a candidate a compacted review forgot is decided in a second pass', () => {
 	const first = JSON.stringify({ ...cleanResult(), verification: [decided('C1')] });
-	const second = JSON.stringify({ ...cleanResult(), verification: [decided('C1'), decided('C3')] });
-	const { report, directories } = runReviewer(
+	const second = JSON.stringify({
+		...cleanResult(),
+		verification: [decided('C1'), decided('LOST-1')],
+	});
+	const { report, directories, prompt } = runReviewer(
 		answering({ response: first, stderr: notes, compactions: 1 }, second),
 	);
 
 	assert.equal(report.attempts, 2);
 	assert.equal(report.outcome, 'clean');
 	assert.equal(report.coverage.compactions, 1);
-	assert.match(
-		readFileSync(join(directories.work, 'prompt-1.txt'), 'utf8'),
-		/does not use yet:\n- C2: src\/a\.js:9, a race\n\n/u,
+	const pass = readFileSync(join(directories.work, 'prompt-1.txt'), 'utf8');
+	assert.ok(pass.startsWith(prompt), 'the second pass lacks the instructions the first one lost');
+	assert.match(pass, /the LOST ID given here:\n- LOST-1, noted as C2: src\/a\.js:9, a race\n\n/u);
+});
+
+test('a second pass that decides nothing it was given leaves the review incomplete', () => {
+	const first = JSON.stringify({ ...cleanResult(), verification: [decided('C1')] });
+	for (const [reply, forgotten] of [
+		[first, ['C2: src/a.js:9, a race']],
+		// A first reply that is no result decided none of its candidates.
+		['{"version": 1}', ['C1: src/a.js:3, a leak', 'C2: src/a.js:9, a race']],
+	]) {
+		const { report } = runReviewer(
+			answering({ response: reply, stderr: notes, compactions: 1 }, first),
+		);
+
+		assert.equal(report.valid, true);
+		assert.equal(report.outcome, 'incomplete');
+		assert.deepEqual(report.coverage.lostCandidates.first, forgotten);
+	}
+});
+
+test('a compacted review is checked by a pass that has its instructions, and never stands alone', () => {
+	const response = JSON.stringify(cleanResult());
+	const compacted = { response, compactions: 1 };
+
+	const checked = runReviewer(answering(compacted, response)).report;
+	assert.equal(checked.attempts, 2);
+	assert.equal(checked.outcome, 'clean');
+
+	// The check failed to run, or lost its own instructions as well.
+	for (const second of ['', compacted]) {
+		const { report } = runReviewer(answering(compacted, second));
+		assert.equal(report.outcome, 'incomplete');
+		assert.equal(report.coverage.instructionsSummarized, true);
+	}
+});
+
+test('a noted candidate is recognised with Markdown around it', () => {
+	const stderr = [
+		'- CANDIDATE C1: src/a.js:1, one',
+		'**CANDIDATE C2:** src/a.js:2, two',
+		'1. **CANDIDATE C3**: `src/a.js:3`, three',
+		'> * `CANDIDATE C4: src/a.js:4, four`',
+		'The word CANDIDATE C5: inside a sentence is no note.',
+	].join('\n');
+	const { report } = runReviewer(
+		answering({ response: JSON.stringify(cleanResult()), stderr, compactions: 1 }, ''),
 	);
+
+	assert.deepEqual(report.coverage.lostCandidates.first, [
+		'C1: src/a.js:1, one',
+		'C2: src/a.js:2, two',
+		'C3: src/a.js:3`, three',
+		'C4: src/a.js:4, four',
+	]);
 });
 
 test('an ID a compacted review used twice counts as a candidate it forgot', () => {

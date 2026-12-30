@@ -169,6 +169,7 @@ const covered = {
 	unread: { total: 0, first: [] },
 	unreadOptional: { total: 0, first: [] },
 	lostCandidates: { total: 0, first: [] },
+	instructionsSummarized: false,
 	filesRead: { total: 0, first: [] },
 	compactions: 0,
 };
@@ -729,6 +730,7 @@ test('a review that left part of the diff unread is incomplete, and says which f
 				unread: { total: 23, first: ['src/<b>@team.js', 'src/other.js'] },
 				unreadOptional: { total: 1, first: ['pnpm-lock.yaml'] },
 				lostCandidates: { total: 1, first: ['C2: src/a.js:9, a race'] },
+				instructionsSummarized: true,
 			},
 		},
 	});
@@ -742,6 +744,7 @@ test('a review that left part of the diff unread is incomplete, and says which f
 		/did not open the whole diff of `src\/&lt;b&gt;@\u200bteam\.js`, `src\/other\.js` and 21 more\./u,
 	);
 	assert.match(section, /did not open the diff of `pnpm-lock\.yaml` either/u);
+	assert.match(section, /from a summary of its instructions/u);
 	assert.match(section, /never decided: C2: src\/a\.js:9, a race/u);
 });
 

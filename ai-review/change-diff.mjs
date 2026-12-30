@@ -74,23 +74,27 @@ function pieces(line, limit) {
 }
 
 /**
- * The text of one file cut at line ends into chunks of about `limit` bytes, the first of at most
- * `room`. Each later chunk names the file and restates where in it the text goes on, so line numbers can still be told.
+ * The text of one file cut at line ends into chunks of at most `limit` bytes, the first of at most
+ * `room`. Each later chunk names the file and restates where in it the text goes on, so line
+ * numbers can still be told.
  */
 function chunksOf({ path, text }, limit, room) {
 	const chunks = [];
+	const name = `(${JSON.stringify(path)}, continued)\n`;
+	const at = () => `@@ -${String(before)} +${String(after)} @@ (continued)\n`;
+	// What a chunk starts with takes room too. A path as long as half a part is not worth a rule.
+	const longest = Math.max(limit - bytes(name) - 60, Math.floor(limit / 2));
 	let space = room;
 	let current = '';
 	let before = 0;
 	let after = 0;
 	let inHunks = false;
 	for (const line of text.replace(/\n$/u, '').split('\n')) {
-		for (const piece of pieces(`${line}\n`, limit)) {
+		for (const piece of pieces(`${line}\n`, longest)) {
 			if (current !== '' && bytes(current) + bytes(piece) > space) {
 				chunks.push(current);
 				space = limit;
-				current = `(${JSON.stringify(path)}, continued)\n`;
-				if (inHunks) current += `@@ -${String(before)} +${String(after)} @@ (continued)\n`;
+				current = inHunks ? name + at() : name;
 			}
 			current += piece;
 		}
@@ -110,9 +114,9 @@ function chunksOf({ path, text }, limit, room) {
 }
 
 /**
- * Packs the files into parts of about `limit` bytes, in order: small diffs share a part, and a
- * large one fills what is left of one and goes on in the next. Files the review can do without never share a part with one it
- * needs, so an unread part says which kind was left.
+ * Packs the files into parts of at most `limit` bytes, in order: small diffs share a part, and a
+ * large one fills what is left of one and goes on in the next. Files the review can do without
+ * never share a part with one it needs, so an unread part says which kind was left.
  *
  * @param {{ path: string, text: string, required: boolean }[]} files
  * @returns {{ text: string, paths: string[], required: boolean }[]}

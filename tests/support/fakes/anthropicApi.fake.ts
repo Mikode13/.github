@@ -41,7 +41,8 @@ export interface FakeAnthropicApi {
 /**
  * A stand-in for the provider's API, so the real Claude Code runs with no network and no
  * credential. It plays a model that takes one of `steps` a request and then answers with `reply`,
- * and that sums the conversation up when it is asked to.
+ * and that sums the conversation up when it is asked to. It counts a token for each byte, the most
+ * any text can take, so a file it returns whole is returned whole whatever it holds.
  */
 export async function startFakeAnthropicApi(
 	steps: readonly ModelStep[],
@@ -57,7 +58,7 @@ export async function startFakeAnthropicApi(
 		request.on('end', () => {
 			if (!request.url?.startsWith('/v1/messages') || request.url.includes('count_tokens')) {
 				response.writeHead(200, { 'content-type': 'application/json' });
-				response.end('{"input_tokens":10}');
+				response.end(JSON.stringify({ input_tokens: Buffer.byteLength(body) }));
 				return;
 			}
 			const message = JSON.parse(body) as MessagesRequest;

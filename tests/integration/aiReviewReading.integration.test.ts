@@ -35,6 +35,7 @@ interface Report {
 	coverage: {
 		complete: boolean;
 		unread: { total: number; first: string[] };
+		lostCandidates: { total: number; first: string[] };
 		filesRead: { total: number; first: string[] };
 		compactions: number;
 	};
@@ -237,12 +238,15 @@ describe('the reviewer reading a pull request', () => {
 			{ calls: [read] },
 		]);
 
-		// The clean result the model then gives says nothing of the candidate, so it gets a second pass.
+		// The clean result the model then gives says nothing of the candidate, so it gets a second
+		// pass, with the instructions the compaction replaced. That one ignores the candidate as well.
 		expect(report.coverage.compactions).toBe(1);
 		expect(report.attempts).toBe(2);
 		expect(
 			readFileSync(path.join(workspace.root, 'work/second-pass-prompt.txt'), 'utf8'),
-		).toContain('- C1: src/a.ts:1, never released\n');
+		).toContain('- LOST-1, noted as C1: src/a.ts:1, never released\n');
+		expect(report.outcome).toBe('incomplete');
+		expect(report.coverage.lostCandidates.first).toEqual(['C1: src/a.ts:1, never released']);
 	});
 
 	it('cannot run a command, reach the network, write, or read outside the folder', async () => {

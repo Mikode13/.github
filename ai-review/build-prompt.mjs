@@ -56,8 +56,8 @@ const reviewDirectory = environment('REVIEW_DIR');
 const inlineDiffLimit = Number(process.env.INLINE_DIFF_LIMIT ?? 200_000);
 // Claude Code's Read returns up to 25,000 tokens a call. It answers a longer file with its first
 // page, which counts as a completed read all the same, so a part has to fit whole for an opened
-// part to mean a read one.
-const partLimit = Number(process.env.DIFF_PART_LIMIT ?? 40_000);
+// part to mean a read one. A token takes at least one byte, so this many bytes always do.
+const partLimit = Number(process.env.DIFF_PART_LIMIT ?? 24_000);
 // A trusted document over this size is read from the folder instead of travelling in every prompt.
 const documentLimit = Number(process.env.DOCUMENT_LIMIT ?? 131_072);
 
@@ -292,7 +292,7 @@ the mikode-context skill. Do not propose edits. Do not claim that a test ran bec
 exists or because the pull request says CI is green.
 
 Write each candidate down as soon as you have it, before you go on reading, in a message with one
-line for each: "CANDIDATE C1: path:line, what is wrong and what it causes". Never use an ID
+plain line for each, with no list marker: "CANDIDATE C1: path:line, what is wrong and what it causes". Never use an ID
 twice. Your context can be compacted during a long review, and these lines are how a candidate
 found early survives it. Give every candidate you wrote down its entry in "verification", under
 the same ID.

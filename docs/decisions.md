@@ -237,10 +237,15 @@ caps on the prompt and on each file are gone.
 - **What was read is checked, not asked.** The runner compares the parts of the diff with the files
   `harness-cli` reports as opened. An unread part starts a second pass, and one still unread at the
   end makes the review `incomplete`. Only lockfiles are exempt.
-- **Parts of 40,000 bytes.** Measured with Claude Code against a stand-in API: it returned files up
-  to about 60,000 bytes whole, and answered one of 90,000 with its first page, as a completed read.
-- **Candidates are written down.** After a compaction, a candidate the reviewer noted and its result
-  does not decide starts a second pass. The agent has no tool to write with, so it notes them in its
+- **Parts of 24,000 bytes.** Claude Code answers a file over 25,000 tokens with its first page, as a
+  completed read. Measured against a stand-in API that counts tokens at several densities: at 1.4
+  characters a token, as dense text such as base64 may have, 40,000 characters came back cut, and at
+  2.5 they came back whole. A token takes at least one byte, so 24,000 bytes always fit.
+- **A compacted review is always checked.** A compaction replaces the prompt with a summary, so the
+  result would be given without the trust rules and the contract in full. A second pass has them
+  again and checks it. One that is compacted too leaves the review `incomplete`.
+- **Candidates are written down.** The second pass has to decide each one the first noted and did not
+  decide, or the review is `incomplete`. The agent has no tool to write with, so it notes them in its
   messages, which `harness-cli` prints.
 - **At most two turns**, as before, now with 35 minutes between them instead of 15 each.
 - **Limits.** The review standard asks for explicit limits for time, turns and context. The time is
