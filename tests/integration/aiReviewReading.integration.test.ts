@@ -244,7 +244,7 @@ describe('the reviewer reading a pull request', () => {
 		expect(report.attempts).toBe(2);
 		expect(
 			readFileSync(path.join(workspace.root, 'work/second-pass-prompt.txt'), 'utf8'),
-		).toContain('- LOST-1, noted as C1: src/a.ts:1, never released\n');
+		).toContain('- LOST-1: C1: src/a.ts:1, never released\n');
 		expect(report.outcome).toBe('incomplete');
 		expect(report.coverage.lostCandidates.first).toEqual(['C1: src/a.ts:1, never released']);
 	});

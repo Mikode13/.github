@@ -175,15 +175,16 @@ A compaction replaces the whole prompt with a summary, the trust rules and the r
 included, and can lose a problem seen early. So a compacted review always gets a second pass, which
 has the prompt again and checks the first result against it. The reviewer also writes each candidate
 down in a message as it finds it. The runner gives the second pass those the first result does not
-decide, each under an ID of its own, and looks for them in the new one. A candidate still undecided,
-or a second pass that is compacted as well, makes the review `incomplete`. The job summary lists the files the
+decide, each under an ID of its own, and looks for them in the new one. A second pass, whatever started it, also has to say what became of each finding of the first result,
+which it replaces. A candidate or a finding still undecided, or a second pass that is compacted as
+well, makes the review `incomplete`. The job summary lists the files the
 agent opened and how many times its context was compacted.
 
 ### What the diff cannot hide
 
 - **Files marked as binary.** Git shows no diff of a file it takes as binary, from its content or a
-  `.gitattributes` rule the pull request may add itself. When such a file is text all the same, its
-  whole content at head is supplied with the diff.
+  `.gitattributes` rule the pull request may add itself. When such a file is text all the same, its whole content at head is supplied with the diff, and a byte that is not UTF-8 is shown as a
+  replacement character. The summary names the files that are binary, because nobody was shown them.
 - **Files marked `export-ignore`.** The head folder is written with `git checkout-index`, which
   ignores that rule. `git archive` would leave the file out.
 - **Names.** The analysis job writes the list of changed files NUL-terminated, with `git diff -z`,

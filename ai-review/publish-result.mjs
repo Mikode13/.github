@@ -394,14 +394,16 @@ const uncovered = coverage => [
 					'make the review incomplete: a lockfile is generated.',
 			]
 		: []),
+	...(coverage?.notShown?.total > 0
+		? [`- The content of ${names(coverage.notShown)} is binary, so the reviewer was not shown it.`]
+		: []),
 	...(coverage?.instructionsSummarized
 		? [
 				'- The context of the reviewer was compacted, so it gave this result from a summary of its instructions.',
 			]
 		: []),
 	...(coverage?.lostCandidates?.first ?? []).map(
-		note =>
-			`- Noted during the review, before its context was compacted, and never decided: ${sanitize(note)}`,
+		note => `- Noted or found in the first pass, and not decided in the last: ${sanitize(note)}`,
 	),
 ];
 

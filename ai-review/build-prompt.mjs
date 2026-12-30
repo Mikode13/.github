@@ -154,18 +154,16 @@ const headEntry = path => {
 	}
 };
 
-/** The text of a file at head, or null when it is not text a reviewer could read. */
+/**
+ * The text of a file at head, or null when it is not text a reviewer could read. A byte that is not
+ * UTF-8 is shown as a replacement character, so a few of them cannot hide the rest of a file. One
+ * where more than a tenth is such bytes or control characters is taken as binary.
+ */
 const textAtHead = path => {
-	try {
-		return new TextDecoder('utf-8', { fatal: true }).decode(
-			readFileSync(join(headDirectory, path)),
-		);
-	} catch (error) {
-		if (error.code === 'ERR_ENCODING_INVALID_ENCODED_DATA') return null;
-		// The path was just checked to be a regular file inside the checkout, which a pull request
-		// cannot make unreadable, so any other failure means the checkout itself broke.
-		throw error;
-	}
+	const text = readFileSync(join(headDirectory, path)).toString('utf8');
+	if (!text.includes('\ufffd')) return text;
+	const unreadable = text.match(/(?![\t\n\r])[\ufffd\p{Cc}]/gu)?.length ?? 0;
+	return unreadable > text.length / 10 ? null : text;
 };
 
 const describeHead = (path, entry) => {
@@ -203,7 +201,16 @@ const changes = changedFiles.map((path, index) => {
 	if (hidden !== null) {
 		text += `Git shows no diff for this file. Its whole content at the reviewed revision:\n${asAddedLines(hidden)}`;
 	}
-	return { path, text, required: !isLockfile(path), ...summary, ...describeHead(path, entry) };
+	const notShown = binary && hidden === null;
+	return {
+		path,
+		text,
+		required: !isLockfile(path),
+		notShown,
+		...summary,
+		...describeHead(path, entry),
+		...(notShown ? { head_note: 'binary, so the diff does not show its content' } : {}),
+	};
 });
 
 const wholeDiff = changes.map(({ text }) => text).join('');
@@ -423,6 +430,7 @@ writeFileSync(
 		{
 			bytes: bytes(prompt),
 			diffBytes: bytes(wholeDiff),
+			notShown: changes.filter(({ notShown }) => notShown).map(({ path }) => path),
 			parts: parts.map(({ name, paths, required: needed }) => ({ name, paths, required: needed })),
 		},
 		null,
