@@ -185,6 +185,21 @@ function findingsIn(reply) {
 	);
 }
 
+/**
+ * The candidates a reply, which may be invalid, says it could not settle: each entry that is not
+ * one of the three decisions, with the reason it gives. Null when the reply has no such list.
+ */
+function unresolvedIn(reply) {
+	const entries = reply?.verification;
+	if (!Array.isArray(entries)) return null;
+	return entries
+		.filter(entry => !['confirmed', 'duplicate', 'rejected'].includes(entry?.disposition))
+		.map(entry => ({
+			id: oneLine(entry?.candidate_id ?? 'no ID'),
+			reason: oneLine(entry?.reason ?? 'no reason given'),
+		}));
+}
+
 /** Turns one completed turn into either a validated result or the reasons it was rejected. */
 function interpret(turn) {
 	if (turn.timedOut) {
@@ -234,6 +249,7 @@ function interpret(turn) {
 		};
 	}
 	const findings = findingsIn(body.value);
+	const unresolved = unresolvedIn(body.value);
 
 	const validation = validateResult(body.value, expected);
 	return validation.valid
@@ -243,6 +259,7 @@ function interpret(turn) {
 				candidates,
 				compacted,
 				findings,
+				unresolved,
 				opened,
 			}
 		: {
@@ -251,6 +268,7 @@ function interpret(turn) {
 				candidates,
 				compacted,
 				findings,
+				unresolved,
 				opened,
 			};
 }
@@ -294,16 +312,36 @@ const unreadParts = () => buildReport.parts.filter(({ name }) => !covered.has(na
 /**
  * The candidates a compacted turn may have forgotten: those it wrote down and `result` gives no
  * disposition, or all of them when it reached no result. An ID used for two candidates counts as
- * well, because the one left out cannot be told apart. Each gets an ID of the runner's, so the next
- * result can be held to every one of them.
+ * well, because the one left out cannot be told apart.
  */
-function lostCandidates(result, candidates) {
+function forgottenCandidates(result, candidates) {
 	const decided = decidedIn(result);
 	return [...candidates]
 		.filter(([id, notes]) => !decided.has(id) || notes.size > 1)
-		.flatMap(([id, notes]) => [...notes].map(note => `${id}: ${note}`))
-		.map((note, index) => ({ id: `LOST-${String(index + 1)}`, note }));
+		.flatMap(([id, notes]) => [...notes].map(note => ({ id, note: `${id}: ${note}` })));
 }
+
+/**
+ * What a first pass leaves for a second one to decide: what it forgot, and what it says it could
+ * not settle, with where it was when the pass wrote that down.
+ */
+function undecidedCandidates({ result, candidates, unresolved }) {
+	const forgotten = forgottenCandidates(result, candidates);
+	const listed = new Set(forgotten.map(({ id }) => id));
+	return [
+		...forgotten,
+		...(unresolved ?? [])
+			.filter(({ id }) => !listed.has(id))
+			.map(({ id, reason }) => ({
+				id,
+				note: `${[id, ...(candidates.get(id) ?? [])].join(': ')} (left unresolved: ${reason})`,
+			})),
+	];
+}
+
+/** Gives each item an ID of the runner's, so the next result can be held to every one of them. */
+const numbered = (prefix, notes) =>
+	notes.map((note, index) => ({ id: `${prefix}-${String(index + 1)}`, note }));
 
 const list = items => items.map(item => `- ${item}`).join('\n');
 
@@ -344,8 +382,8 @@ them all again, or your context can fill up as well: open the ones you need to c
 				: []),
 		...(lost.length > 0
 			? [
-					`The first pass wrote these candidates down and its result does not account for them. Decide
-each one, and give it an entry in "verification" whose "candidate_id" is its LOST ID:
+					`The first pass left these candidates undecided: its result says so, or does not account for
+them. Decide each one, and give it an entry in "verification" whose "candidate_id" is its LOST ID:
 ${quoted('candidates of the first pass', held(lost))}`,
 				]
 			: []),
@@ -386,24 +424,29 @@ if (!process.env.CLAUDE_CODE_OAUTH_TOKEN) {
 	const replied = typeof attempt.reply === 'string' && attempt.reply.trim() !== '';
 	const unreadNow = () => unreadParts().filter(({ required }) => required);
 	let unread = unreadNow();
-	lost = replied ? lostCandidates(attempt.result, attempt.candidates) : [];
 	summarized = attempt.compacted === true;
 
 	// One more turn, and only for a reply that already exists: a malformed envelope is a failed
 	// run, and asking again would spend the provider twice on the same failure. A compacted turn
 	// always gets one, because its result was given without its instructions in full.
 	const again = summarized || unread.length > 0;
+	// The second result replaces the first, so it has to answer for what the first left undecided.
+	// Without a second pass nothing is lost: an unresolved candidate already makes it incomplete.
+	lost =
+		replied && again
+			? numbered(
+					'LOST',
+					undecidedCandidates(attempt).map(({ note }) => note),
+				)
+			: [];
 	// What it found in the parts it opened cannot be told from a reply that does not say it, so the
 	// second pass reads them again.
-	if (again && !attempt.findings) {
+	if (again && (!attempt.findings || !attempt.unresolved)) {
 		covered.clear();
 		unread = unreadNow();
 	}
 	// A second pass replaces the first result, so it has to say what became of each finding of it.
-	const found = (again ? (attempt.findings ?? []) : []).map((note, index) => ({
-		id: `FOUND-${String(index + 1)}`,
-		note,
-	}));
+	const found = numbered('FOUND', again ? (attempt.findings ?? []) : []);
 	if (replied && (!attempt.result || again)) {
 		attempts = 2;
 		// Kept even when the second turn succeeds: they show which part of the contract a first reply
@@ -437,7 +480,7 @@ if (!process.env.CLAUDE_CODE_OAUTH_TOKEN) {
 			const decided = decidedIn(second.result);
 			lost = [
 				...[...lost, ...found].filter(({ id }) => !decided.has(id)),
-				...lostCandidates(second.result, second.candidates),
+				...forgottenCandidates(second.result, second.candidates),
 			];
 			summarized = second.compacted;
 			cover(second);

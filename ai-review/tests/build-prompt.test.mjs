@@ -907,6 +907,55 @@ test('a second pass that decides nothing it was given leaves the review incomple
 	}
 });
 
+test('a candidate the first pass could not settle has to be decided by the second', () => {
+	const unsettled = {
+		...decided('C2'),
+		disposition: 'unresolved',
+		reason: 'The caller was\nnot read.',
+	};
+	const valid = {
+		...cleanResult(),
+		outcome: 'incomplete',
+		verification: [decided('C1'), unsettled],
+	};
+	const { valid: accepted, errors } = validateResult(valid, valid.scope);
+	assert.ok(accepted, errors.join(' '));
+	const silent = JSON.stringify(cleanResult());
+	const deciding = JSON.stringify({ ...cleanResult(), verification: [decided('LOST-1')] });
+	const unreadFirst = { filesRead: ['changes/001.diff'] };
+	const readAll = { filesRead: ['changes/001.diff', 'changes/002.diff'] };
+
+	// A first reply that fails the contract can say it all the same.
+	for (const first of [valid, { ...valid, version: 1 }])
+		for (const [turn, bounds, note] of [
+			[unreadFirst, inParts, 'C2 (left unresolved: The caller was not read.)'],
+			[
+				{ compactions: 1, stderr: 'CANDIDATE C2: src/a.js:9, a race\n' },
+				{},
+				first.version === 1
+					? 'C2: src/a.js:9, a race'
+					: 'C2: src/a.js:9, a race (left unresolved: The caller was not read.)',
+			],
+		]) {
+			const run = second =>
+				runReviewer(
+					answering({ response: JSON.stringify(first), ...turn }, { ...readAll, response: second }),
+					bounds,
+				);
+			const { report, directories } = run(silent);
+
+			assert.equal(report.valid, true);
+			assert.equal(report.outcome, 'incomplete');
+			assert.deepEqual(report.coverage.lostCandidates.first, [note]);
+			const pass = readFileSync(join(directories.work, 'prompt-1.txt'), 'utf8');
+			assert.ok(pass.includes(`- LOST-1: ${note}\n`));
+
+			const settled = run(deciding).report;
+			assert.equal(settled.outcome, 'clean');
+			assert.equal(settled.coverage.lostCandidates.total, 0);
+		}
+});
+
 test('a second pass has to say what became of each finding of the first', () => {
 	const finding = {
 		...shapeExamples.finding,

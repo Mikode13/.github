@@ -178,10 +178,15 @@ parts of its own, and leaving them unread is reported without making the review 
 A compaction replaces the whole prompt with a summary, the trust rules and the result contract
 included, and can lose a problem seen early. So a compacted review always gets a second pass, which
 has the prompt again and checks the first result against it. The reviewer also writes each candidate
-down in a message as it finds it. The runner gives the second pass those the first result does not
-decide, each under an ID of its own, and looks for them in the new one. A second pass, whatever started it, also has to say what became of each finding of the first result,
-which it replaces. A candidate or a finding still undecided, or a second pass that is compacted as
-well, makes the review `incomplete`. The job summary says how many files the agent opened, lists the first ones, and says how many times
+down in a message as it finds it, and the runner gives the second pass those the first result does
+not mention.
+
+A second pass, whatever started it, replaces the first result. So it also has to decide each
+candidate the first left unresolved, and say what became of each of its findings. The runner gives
+each of these an ID of its own and looks for it in the new result. One still undecided, or a second
+pass that is compacted as well, makes the review `incomplete`.
+
+The job summary says how many files the agent opened, lists the first ones, and says how many times
 its context was compacted. The log of the analysis job lists them all.
 
 ### What the diff cannot hide

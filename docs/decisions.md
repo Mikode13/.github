@@ -249,7 +249,7 @@ caps on the prompt and on each file are gone.
   result would be given without the trust rules and the contract in full. A second pass has them
   again and checks it. One that is compacted too leaves the review `incomplete`.
 - **Candidates are written down.** The second pass has to decide each one the first noted and did not
-  decide, and each finding it reported, or the review is `incomplete`. The agent has no tool to write with, so it notes them in its messages,
+  decide or left unresolved, and each finding it reported, or the review is `incomplete`. The agent has no tool to write with, so it notes them in its messages,
   which `harness-cli` prints.
 - **At most two turns**, as before, now with 35 minutes between them instead of 15 each.
 - **Limits.** The review standard asks for explicit limits for time, turns and context. The time is
