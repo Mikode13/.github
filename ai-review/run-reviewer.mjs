@@ -329,7 +329,12 @@ included, and open again what you need to be sure.`,
 					`The first pass did not cover these parts of the diff. Read each one, whole. You need not read
 the other parts again:\n${list(unread.map(({ name }) => name))}`,
 				]
-			: []),
+			: buildReport.parts.length > 0
+				? [
+						`The first pass opened every part of the diff it had to, and they count as read. Do not read
+them all again, or your context can fill up as well: open the ones you need to check something.`,
+					]
+				: []),
 		...(lost.length > 0
 			? [
 					`The first pass wrote these candidates down and its result does not account for them. Decide

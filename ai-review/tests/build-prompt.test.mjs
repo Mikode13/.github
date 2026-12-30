@@ -987,6 +987,20 @@ test('a compacted review is checked by a pass that has its instructions, and nev
 	}
 });
 
+test('a second pass after a compaction is not told to read the whole diff again', () => {
+	const response = JSON.stringify(cleanResult());
+	const filesRead = ['changes/001.diff', 'changes/002.diff'];
+	const { report, directories } = runReviewer(
+		answering({ response, filesRead, compactions: 1 }, response),
+		inParts,
+	);
+	const second = readFileSync(join(directories.work, 'prompt-1.txt'), 'utf8');
+
+	assert.equal(report.outcome, 'clean');
+	assert.match(second, /they count as read\. Do not read\nthem all again/u);
+	assert.doesNotMatch(second, /did not cover these parts/u);
+});
+
 test('a noted candidate is recognised with Markdown around it', () => {
 	const stderr = [
 		'- CANDIDATE C1: src/a.js:1, one',
