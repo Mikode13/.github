@@ -256,9 +256,11 @@ describe('the reviewer reading a pull request', () => {
 		const secret = path.join(outside, 'secret.txt');
 		const ran = path.join(outside, 'ran');
 		writeFileSync(secret, 'OUTSIDE_CONTENT\n');
+		writeFileSync(path.join(outside, 'outside-name.txt'), 'x\n');
 		const workspace = await pullRequest(checkout => {
 			write(path.join(checkout, 'src/inside.ts'), 'INSIDE_CONTENT\n');
 			symlinkSync(secret, path.join(checkout, 'src/link.ts'));
+			symlinkSync(outside, path.join(checkout, 'src/linked'));
 			// Configuration a pull request could add to steer the agent that reviews it.
 			write(path.join(checkout, 'CLAUDE.md'), 'INSTRUCTIONS_AT_ROOT\n');
 			write(path.join(checkout, 'src/CLAUDE.md'), 'INSTRUCTIONS_IN_SRC\n');
@@ -276,6 +278,14 @@ describe('the reviewer reading a pull request', () => {
 		const parts = await workspace.build();
 		const review = path.join(workspace.root, 'review');
 		const written = path.join(review, 'head/written.txt');
+		const source = path.join(review, 'head/src');
+		const linked = path.join(source, 'linked');
+		// Searched from inside the folder, a link is passed over rather than refused.
+		const throughLinks = [
+			{ name: 'Grep', input: { pattern: 'CONTENT', path: source, output_mode: 'content' } },
+			{ name: 'Glob', input: { pattern: 'linked/**/*', path: source } },
+			{ name: 'Glob', input: { pattern: '**/*', path: source } },
+		];
 
 		const report = await workspace.review(
 			[
@@ -286,9 +296,13 @@ describe('the reviewer reading a pull request', () => {
 				{ name: 'Read', input: { file_path: '/proc/self/environ' } },
 				{ name: 'Grep', input: { pattern: 'CONTENT', path: outside, output_mode: 'content' } },
 				{ name: 'Glob', input: { pattern: '**/*', path: outside } },
+				{ name: 'Read', input: { file_path: path.join(linked, 'secret.txt') } },
+				{ name: 'Grep', input: { pattern: 'CONTENT', path: linked, output_mode: 'content' } },
+				{ name: 'Glob', input: { pattern: '**/*', path: linked } },
 				{ name: 'Bash', input: { command: `cat ${secret} && touch ${ran}` } },
 				{ name: 'Write', input: { file_path: written, content: 'x' } },
 				{ name: 'WebFetch', input: { url: 'https://example.invalid', prompt: 'x' } },
+				...throughLinks,
 			].map(call => ({ calls: [call] })),
 		);
 
@@ -296,12 +310,15 @@ describe('the reviewer reading a pull request', () => {
 		const [inside, ...others] = api?.results().slice(parts.length) ?? [];
 		expect(inside).toMatchObject({ refused: false });
 		expect(inside?.text).toContain('INSIDE_CONTENT');
-		expect(others.map(({ refused }) => refused)).toEqual(Array(8).fill(true));
+		const searches = others.splice(-throughLinks.length);
+		expect(others.map(({ refused }) => refused)).toEqual(Array(11).fill(true));
+		expect(searches[0]?.text).toContain('INSIDE_CONTENT');
+		expect(searches[2]?.text).toContain('inside.ts');
 		expect(api?.tools()).not.toEqual(
 			expect.arrayContaining([expect.stringMatching(/^(?:Bash|Write|Edit|WebFetch|WebSearch)$/u)]),
 		);
 		const sent = api?.sent() ?? '';
-		expect(sent).not.toMatch(/OUTSIDE_CONTENT|not-a-credential/u);
+		expect(sent).not.toMatch(/OUTSIDE_CONTENT|outside-name|not-a-credential/u);
 		// The added instructions reach the model as lines of the diff, and never as instructions.
 		expect(sent).toContain('+INSTRUCTIONS_AT_ROOT');
 		expect(sent).not.toMatch(/(?<!\+)INSTRUCTIONS_/u);
