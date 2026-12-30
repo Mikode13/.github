@@ -157,11 +157,10 @@ const headEntry = path => {
 /**
  * The text of a file at head, or null when it is not text a reviewer could read. A byte that is not
  * UTF-8 is shown as a replacement character, so a few of them cannot hide the rest of a file. One
- * where more than a tenth is such bytes or control characters is taken as binary.
+ * where more than a tenth is such bytes or control characters, NUL included, is taken as binary.
  */
 const textAtHead = path => {
 	const text = readFileSync(join(headDirectory, path)).toString('utf8');
-	if (!text.includes('\ufffd')) return text;
 	const unreadable = text.match(/(?![\t\n\r])[\ufffd\p{Cc}]/gu)?.length ?? 0;
 	return unreadable > text.length / 10 ? null : text;
 };

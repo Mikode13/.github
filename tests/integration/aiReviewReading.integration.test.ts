@@ -195,6 +195,8 @@ describe('the reviewer reading a pull request', () => {
 					).join(''),
 				);
 			}
+			write(path.join(checkout, 'src/short.ts'), '}\n'.repeat(30_000));
+			write(path.join(checkout, 'src/long.ts'), `// ${'long '.repeat(1800)}end\n`.repeat(8));
 		});
 		expect(statSync(path.join(workspace.root, 'evidence/change.diff')).size).toBeGreaterThan(
 			1_650_000,

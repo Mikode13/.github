@@ -370,6 +370,7 @@ test('text git shows as binary is supplied whole, so a pull request cannot hide 
 			'.gitattributes': '*.dat binary\nsrc/latin.js -diff\nsrc/hidden.js -diff export-ignore\n',
 			'src/hidden.js': 'after-hidden-source\n',
 			'src/marked.dat': 'marked-binary-source\ndiff --git a/forged b/forged\n',
+			'assets/padded.tar': `text${'\0'.repeat(500)}`,
 			// One byte that is not UTF-8, in a comment.
 			'src/latin.js': path => {
 				writeFileSync(path, Buffer.from('// caf\xe9\nexport const latin = 1;\n', 'latin1'));
@@ -386,7 +387,11 @@ test('text git shows as binary is supplied whole, so a pull request cannot hide 
 	const { notShown } = build(directories);
 	const prompt = promptOf(directories);
 
-	assert.deepEqual(notShown, ['assets/image.png'], 'a file nobody was shown is not reported');
+	assert.deepEqual(
+		notShown,
+		['assets/image.png', 'assets/padded.tar'],
+		'a file nobody was shown is not reported',
+	);
 	assert.match(prompt, /\+\/\/ caf\ufffd\n\+export const latin = 1;/u);
 	assert.match(
 		prompt,
