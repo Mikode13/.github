@@ -20,6 +20,7 @@ revision of [the actions](../ai-review). A change is a reviewed pull request her
 | Provider timeout | 25 minutes for the first turn and 35 for the whole review, enforced by the runner                           |
 | Repair attempts  | At most one more turn: a repair of the shape of the reply, or a second pass over what was left out          |
 | Evidence budget  | None for the prompt: a diff over 200,000 bytes and a trusted document over 131,072 are read from the folder |
+| Context limit    | 400,000 tokens, given to Claude Code as its auto-compact window. It compacts at about 367,000               |
 | Cost ceiling     | The EUR 30 per month the standard allows for the whole provider account                                     |
 | Policy           | The standards of `Mikode13/engineering` at the commit the workflow pins                                     |
 
@@ -129,14 +130,15 @@ reserve them for validating the skills rather than for ordinary reviews.
 
 The folder holds what the reviewer opens as it needs it:
 
-| Folder     | Content                                                                                   |
-| ---------- | ----------------------------------------------------------------------------------------- |
-| `head/`    | Every file of the pull request at the reviewed commit, without `.git`                     |
-| `trusted/` | Every file of the default branch. A trusted document over 131,072 bytes is read from here |
-| `changes/` | The diff in parts, when it is over 200,000 bytes                                          |
+| Folder       | Content                                                                                      |
+| ------------ | -------------------------------------------------------------------------------------------- |
+| `head/`      | Every file of the pull request at the reviewed commit, without `.git`                        |
+| `trusted/`   | Every file of the default branch                                                             |
+| `documents/` | The trusted architecture, decisions and README, in parts, each when it is over 131,072 bytes |
+| `changes/`   | The diff in parts, when it is over 200,000 bytes                                             |
 
 Nothing is left out for its size. The context grows turn by turn, and Claude Code compacts it
-when it comes close to the model's window. It could not do that with one large message, because
+when it comes close to the limit of 400,000 tokens. It could not do that with one large message, because
 compaction replaces earlier turns with a summary. The size of a changed file, or of all of them
 together, no longer ends a review.
 
@@ -161,7 +163,8 @@ What is left is a wrong answer, which is why the result is validated twice and a
 A result can say that everything was covered when it was not, so the runner takes what the agent
 read from the calls it made, which `harness-cli` reports, and not from its answer.
 
-A diff over the inline limit is written in parts of at most 24,000 bytes. Claude Code returns up to
+The architecture, the decisions and the README are read whole, not only where the change touches
+them. A diff over the inline limit, and each of those documents over its own, is written in parts of at most 24,000 bytes. Claude Code returns up to
 25,000 tokens of a file, and answers a longer one with its first page and counts it as read. A
 token takes at least one byte, so a part always comes back whole, and an opened part is a read one. Small diffs share a part, a large one is spread over several,
 and each part that continues a file says which one and from what line.
@@ -178,8 +181,8 @@ has the prompt again and checks the first result against it. The reviewer also w
 down in a message as it finds it. The runner gives the second pass those the first result does not
 decide, each under an ID of its own, and looks for them in the new one. A second pass, whatever started it, also has to say what became of each finding of the first result,
 which it replaces. A candidate or a finding still undecided, or a second pass that is compacted as
-well, makes the review `incomplete`. The job summary lists the files the
-agent opened and how many times its context was compacted.
+well, makes the review `incomplete`. The job summary says how many files the agent opened, lists the first ones, and says how many times
+its context was compacted. The log of the analysis job lists them all.
 
 ### What the diff cannot hide
 
@@ -216,11 +219,11 @@ Built for three merged pull requests with this revision and the previous one, on
 
 | Pull request                                                        | Diff          | Previous prompt                      | This prompt   |
 | ------------------------------------------------------------------- | ------------- | ------------------------------------ | ------------- |
-| [harness#219](https://github.com/Mikode13/harness/pull/219)         | 502,693 bytes | Did not fit, so nothing was reviewed | 323,952 bytes |
-| [harness-cli#37](https://github.com/Mikode13/harness-cli/pull/37)   | 30,780 bytes  | 255,170 bytes                        | 188,484 bytes |
-| [harness-docs#16](https://github.com/Mikode13/harness-docs/pull/16) | 32,280 bytes  | 269,184 bytes                        | 228,649 bytes |
+| [harness#219](https://github.com/Mikode13/harness/pull/219)         | 502,693 bytes | Did not fit, so nothing was reviewed | 324,497 bytes |
+| [harness-cli#37](https://github.com/Mikode13/harness-cli/pull/37)   | 30,780 bytes  | 255,170 bytes                        | 188,426 bytes |
+| [harness-docs#16](https://github.com/Mikode13/harness-docs/pull/16) | 32,280 bytes  | 269,184 bytes                        | 228,591 bytes |
 
-The diff of the first one is read in 24 parts. No real review has run with this revision yet, so
+The diff of the first one is read in 24 parts, and the decision log of its repository in 18. No real review has run with this revision yet, so
 its time, its tokens and the quality of its findings are not measured.
 
 ## Outcomes

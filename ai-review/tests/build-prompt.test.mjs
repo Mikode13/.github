@@ -498,19 +498,29 @@ test('a path with a line break cannot forge a prompt line outside a fence', () =
 	assert.deepEqual([...manifestOf(prompt).keys()], paths);
 });
 
-test('a trusted document too large for the prompt is read from the folder', () => {
+test('a trusted document too large for the prompt is read whole, in parts', () => {
 	const directories = workspace({ 'src/small.js': 'after\n' });
-	write(join(directories.base, 'docs/decisions.md'), `# Decisions\n${'entry\n'.repeat(200)}`);
+	const decisions = `# Decisions\n${'entry\n'.repeat(200)}LAST\n`;
+	write(join(directories.base, 'docs/decisions.md'), decisions);
 	write(join(directories.base, 'docs/architecture.md'), '# Architecture\nBoundaries.\n');
-	build(directories, { DOCUMENT_LIMIT: '1000' });
+	const { parts } = build(directories, { DOCUMENT_LIMIT: '1000', DIFF_PART_LIMIT: '1000' });
 	const prompt = promptOf(directories);
 
 	assert.match(prompt, /===== Trusted architecture .* =====\n# Architecture\nBoundaries\./u);
 	assert.match(
 		prompt,
-		/===== Trusted decisions .* =====\nThis document is 1212 bytes, so it is not reproduced here\. Search trusted\/docs\/decisions\.md/u,
+		/===== Trusted decisions .* =====\nThis document is 1217 bytes, [^:]*: documents\/001\.md, documents\/002\.md\./u,
 	);
-	assert.ok(existsSync(join(directories.review, 'trusted/docs/decisions.md')));
+	assert.deepEqual(parts, [
+		{ name: 'documents/001.md', paths: ['trusted/docs/decisions.md'], required: true },
+		{ name: 'documents/002.md', paths: ['trusted/docs/decisions.md'], required: true },
+	]);
+	const read = parts.map(({ name }) => readFileSync(join(directories.review, name), 'utf8'));
+	assert.equal(
+		read.join('').replace('("trusted/docs/decisions.md", continued)\n', ''),
+		decisions,
+		'the parts lose some of the document',
+	);
 	assert.match(prompt, /"decisions": \[\s*\{\s*"ref": "docs\/decisions\.md"/u);
 });
 
@@ -630,6 +640,7 @@ const answering = (...turns) =>
 		"writeFileSync('turns', String(turn + 1));",
 		'writeFileSync(`arguments-${turn}.json`, JSON.stringify(process.argv.slice(2)));',
 		'copyFileSync(process.argv.at(-1), `prompt-${turn}.txt`);',
+		"writeFileSync('context-window', process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW);",
 		`const turns = ${JSON.stringify(turns)};`,
 		'const answer = turns[Math.min(turn, turns.length - 1)];',
 		"const { stderr = '', ...envelope } = typeof answer === 'string' ? { response: answer } : answer;",
@@ -742,7 +753,7 @@ test('earlier findings reach the reviewer fenced, and a result that does not rec
 	assert.ok(report.failedRepairReasons.includes('The earlier finding k1 was not rechecked.'));
 });
 
-test('every turn is held to the review folder, and its tokens are recorded', () => {
+test('every turn is held to the review folder and the context limit, and its tokens are recorded', () => {
 	const { report, directories } = runReviewer(
 		answering('{"version": 1}', JSON.stringify(cleanResult())),
 	);
@@ -758,6 +769,7 @@ test('every turn is held to the review folder, and its tokens are recorded', () 
 		]);
 		assert.ok(!args.includes('--auto-approve'));
 	}
+	assert.equal(work('context-window'), '400000');
 	assert.deepEqual(report.usage[0], {
 		inputTokens: 1,
 		readCacheTokens: 2,
@@ -815,7 +827,7 @@ test('a part left unread starts a second pass that is told which one', () => {
 	assert.equal(report.outcome, 'clean');
 	assert.equal(report.coverage.complete, true);
 	assert.ok(second.startsWith(prompt), 'the second pass lacks what the first one had');
-	assert.match(second, /did not cover these parts of the diff[^:]*:\n- changes\/002\.diff\n\n/u);
+	assert.match(second, /did not cover these parts[^:]*:\n- changes\/002\.diff\n\n/u);
 	const [, label, quoted] =
 		/Its reply:\n<<(UNTRUSTED-[\w-]+) reply of the first pass>>\n(.*)\n<<END \1>>$/u.exec(second);
 	assert.equal(quoted, response);
@@ -951,7 +963,7 @@ test('a first reply that cannot be read covers nothing, so the second pass reads
 		assert.deepEqual(partial.report.coverage.unread.first, ['src/a.js']);
 		assert.match(
 			readFileSync(join(partial.directories.work, 'prompt-1.txt'), 'utf8'),
-			/parts of the diff[^:]*:\n- changes\/001\.diff\n- changes\/002\.diff\n\n/u,
+			/did not cover these parts[^:]*:\n- changes\/001\.diff\n- changes\/002\.diff\n\n/u,
 		);
 
 		const whole = runReviewer(
@@ -964,11 +976,15 @@ test('a first reply that cannot be read covers nothing, so the second pass reads
 
 test('the lists of the coverage stay small whatever the pull request holds', () => {
 	const filesRead = Array.from({ length: 500 }, (_, file) => `head/${'d'.repeat(200)}/${file}.js`);
-	const { report } = runReviewer(answering({ response: JSON.stringify(cleanResult()), filesRead }));
+	const { report, run } = runReviewer(
+		answering({ response: JSON.stringify(cleanResult()), filesRead }),
+	);
 
 	assert.equal(report.coverage.filesRead.total, 500);
 	assert.ok(JSON.stringify(report.coverage.filesRead.first).length <= 4_000);
 	assert.ok(report.coverage.filesRead.first.length > 0);
+	// The log has them all, each on a line of its own.
+	assert.equal(run.stdout.match(/^Read: "head\/d+\/\d+\.js"$/gmu).length, 500);
 });
 
 test('a compacted review is checked by a pass that has its instructions, and never stands alone', () => {

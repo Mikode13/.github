@@ -42,6 +42,7 @@ runs:
           printf '%s\n' "REVIEW_MODEL=opus"
           printf '%s\n' "REVIEW_EFFORT=high"
           printf '%s\n' "REVIEW_TIMEOUT_SECONDS=1500" "REVIEW_TOTAL_SECONDS=2100"
+          printf '%s\n' "REVIEW_CONTEXT_TOKENS=400000"
         } >> "$GITHUB_ENV"
         mkdir -p "${RUNNER_TEMP}/review/trusted" "${RUNNER_TEMP}/evidence" "${RUNNER_TEMP}/work" \
           "${RUNNER_TEMP}/policy" "${RUNNER_TEMP}/skill"

@@ -229,6 +229,7 @@ describe('the reviewer reading a pull request', () => {
 			write(path.join(checkout, 'src/a.ts'), 'export const a = 1;\n');
 		});
 		await workspace.build();
+		workspace.environment.REVIEW_CONTEXT_TOKENS = '200000';
 		const read = {
 			name: 'Read',
 			input: { file_path: path.join(workspace.root, 'review/head/src/a.ts') },
@@ -236,12 +237,14 @@ describe('the reviewer reading a pull request', () => {
 
 		const report = await workspace.review([
 			{ text: 'CANDIDATE C1: src/a.ts:1, never released', calls: [read] },
-			{ calls: [read], contextTokens: 985_000 },
+			{ calls: [read], contextTokens: 150_000 },
+			{ calls: [read], contextTokens: 190_000 },
 			{ calls: [read] },
 		]);
 
 		// The clean result the model then gives says nothing of the candidate, so it gets a second
 		// pass, with the instructions the compaction replaced. That one ignores the candidate as well.
+		// Once: the step before it was under the limit of the review, and both are far under the model's.
 		expect(report.coverage.compactions).toBe(1);
 		expect(report.attempts).toBe(2);
 		expect(

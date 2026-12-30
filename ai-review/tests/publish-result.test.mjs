@@ -765,7 +765,7 @@ test('a review that left part of the diff unread is incomplete, and says which f
 	const [, section] = summary.body.body.split('### Not covered by this review');
 	assert.match(
 		section,
-		/did not open the whole diff of `src\/&lt;b&gt;@\u200bteam\.js`, `src\/other\.js` and 21 more\./u,
+		/did not read all it had to of `src\/&lt;b&gt;@\u200bteam\.js`, `src\/other\.js` and 21 more\./u,
 	);
 	assert.match(section, /did not open the diff of `pnpm-lock\.yaml` either/u);
 	assert.match(section, /content of `assets\/image\.png` is binary/u);

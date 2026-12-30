@@ -29,6 +29,7 @@ env:
   REVIEW_EFFORT: high
   REVIEW_TIMEOUT_SECONDS: '1500'
   REVIEW_TOTAL_SECONDS: '2100'
+  REVIEW_CONTEXT_TOKENS: '400000'
 
 jobs:
   # Keep the write at the workflow's own revision. The caller tests compare it with the action.

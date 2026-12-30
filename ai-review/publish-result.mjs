@@ -402,7 +402,7 @@ const names = ({ total = 0, first = [] } = {}, shown = 20) => {
 /** What the reviewer left out, from the calls it made and not from what it says it read. */
 const uncovered = coverage => [
 	...(coverage?.unread?.total > 0
-		? [`- The reviewer did not open the whole diff of ${names(coverage.unread)}.`]
+		? [`- The reviewer did not read all it had to of ${names(coverage.unread)}.`]
 		: []),
 	...(coverage?.unreadOptional?.total > 0
 		? [

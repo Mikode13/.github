@@ -44,6 +44,8 @@ const effort = process.env.REVIEW_EFFORT ?? 'high';
 // The first turn has its own deadline, and the second gets whatever the whole review has left, so
 // a long first one cannot push the job past the limit its caller set.
 const timeoutMs = Number(process.env.REVIEW_TIMEOUT_SECONDS ?? 1500) * 1000;
+// The context the reviewer may fill, in tokens. Claude Code compacts it shortly before.
+const contextTokens = process.env.REVIEW_CONTEXT_TOKENS ?? '400000';
 const totalMs = Number(process.env.REVIEW_TOTAL_SECONDS ?? 2100) * 1000;
 const startedAt = Date.now();
 
@@ -76,7 +78,12 @@ function runTurn(promptPath, deadlineMs) {
 				...['--reasoning-effort', effort, '--read-only', reviewDirectory],
 				...['--prompt-file', promptPath],
 			],
-			{ cwd: workDirectory, stdio: ['ignore', 'pipe', 'pipe'], shell: false },
+			{
+				cwd: workDirectory,
+				env: { ...process.env, CLAUDE_CODE_AUTO_COMPACT_WINDOW: contextTokens },
+				stdio: ['ignore', 'pipe', 'pipe'],
+				shell: false,
+			},
 		);
 
 		let stdout = '';
@@ -281,7 +288,7 @@ const cover = ({ opened = [] }) => {
 	for (const path of opened) covered.add(path);
 };
 
-/** The parts of the diff the result does not cover. */
+/** The parts, of the diff and of the large trusted documents, the result does not cover. */
 const unreadParts = () => buildReport.parts.filter(({ name }) => !covered.has(name));
 
 /**
@@ -326,12 +333,12 @@ included, and open again what you need to be sure.`,
 			: []),
 		...(unread.length > 0
 			? [
-					`The first pass did not cover these parts of the diff. Read each one, whole. You need not read
+					`The first pass did not cover these parts. Read each one, whole. You need not read
 the other parts again:\n${list(unread.map(({ name }) => name))}`,
 				]
 			: buildReport.parts.length > 0
 				? [
-						`The first pass opened every part of the diff it had to, and they count as read. Do not read
+						`The first pass opened every part it had to, and they count as read. Do not read
 them all again, or your context can fill up as well: open the ones you need to check something.`,
 					]
 				: []),
@@ -406,7 +413,7 @@ if (!process.env.CLAUDE_CODE_OAUTH_TOKEN) {
 
 		console.log(
 			again
-				? `The first pass left ${String(unread.length)} parts of the diff unread and ${String(lost.length)} candidates undecided; running a second pass.`
+				? `The first pass left ${String(unread.length)} parts unread and ${String(lost.length)} candidates undecided; running a second pass.`
 				: 'The first reply failed validation; attempting one repair.',
 		);
 		const secondPath = join(workDirectory, again ? 'second-pass-prompt.txt' : 'repair-prompt.txt');
@@ -536,7 +543,10 @@ for (const entry of usage) {
 	);
 }
 console.log(
-	`Files read: ${String(filesRead.size)}. Parts of the diff unread: ${String(unread.length)} of ` +
+	`Files read: ${String(filesRead.size)}. Parts unread: ${String(unread.length)} of ` +
 		`${String(buildReport.parts.length)}. Compactions: ${String(compactions)}.`,
 );
+// Whole here, because the report only has room for the start of it. A path is quoted, so one the
+// pull request chose cannot start a line of its own.
+for (const path of [...filesRead].sort()) console.log(`Read: ${JSON.stringify(path)}`);
 for (const error of errors) console.log(`Rejected: ${oneLine(error)}`);
