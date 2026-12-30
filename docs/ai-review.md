@@ -315,6 +315,8 @@ any other reviewed content.
   job summary lists what it opened.
 - The list of changed files travels in the prompt whole, so a pull request with tens of thousands
   of files can still be too large for it.
+- GitHub does not serve a diff over 20,000 lines or 300 files. The findings of such a pull request
+  go in the summary, with no conversation to resolve, so only a `BLOCKER` holds its merge.
 - A report over 120,000 bytes is replaced by an `incomplete` one that says it was too large, because
   the publisher receives it in one environment variable.
   [Issue #29](https://github.com/Mikode13/.github/issues/29) tracks a better transport.

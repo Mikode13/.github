@@ -2,7 +2,8 @@
  * Stands in for the GitHub API while the publisher or the collector runs under test, so no test
  * reaches GitHub or needs a token. It serves the diff in STUB_DIFF, the review threads in
  * STUB_THREADS as GraphQL returns them, and the pull request comments in STUB_COMMENTS, and it
- * appends every write, including any GraphQL mutation, to the JSON array in STUB_WRITES.
+ * appends every write, including any GraphQL mutation, to the JSON array in STUB_WRITES. It refuses
+ * the diff with the status in STUB_DIFF_STATUS when there is one.
  *
  * Like GitHub, it lists a thread for each comment of a review posted during the run, and
  * resolving or reopening a thread changes what it lists.
@@ -75,6 +76,8 @@ globalThis.fetch = (url, options = {}) => {
 		return reply(comments.slice((page - 1) * 100, page * 100));
 	}
 	if (options.headers?.accept?.endsWith('diff')) {
+		const status = Number(process.env.STUB_DIFF_STATUS ?? 200);
+		if (status !== 200) return Promise.resolve({ ok: false, status });
 		return Promise.resolve({
 			ok: true,
 			text: () => Promise.resolve(readFileSync(process.env.STUB_DIFF, 'utf8')),

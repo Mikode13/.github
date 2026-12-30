@@ -88,6 +88,22 @@ function addressableLines(diff) {
 }
 
 /**
+ * The lines a comment can go on, or none when GitHub refuses to serve the diff, as it does over
+ * 20,000 lines or 300 files. Every finding then goes in the summary instead of being lost.
+ */
+async function commentableLines() {
+	try {
+		return addressableLines(
+			await github.request(pullPath, { accept: 'application/vnd.github.diff' }),
+		);
+	} catch (error) {
+		if (error.status !== 406) throw error;
+		console.log('GitHub does not serve a diff this large, so the findings go in the summary.');
+		return new Map();
+	}
+}
+
+/**
  * Where a comment about `location` can go. A finding about a whole file goes on the file's first
  * changed line and says so; a finding about a line GitHub cannot comment on has no position,
  * because a comment on another line would point at code the finding is not about.
@@ -578,10 +594,7 @@ const state = await readReviewState(github, { repository, pullNumber });
 // the previous summary listed instead of dropping them.
 let planned = emptyPlan(state.summary?.ledger ?? []);
 if (report.valid) {
-	const lines =
-		report.result.findings.length > 0
-			? addressableLines(await github.request(pullPath, { accept: 'application/vnd.github.diff' }))
-			: new Map();
+	const lines = report.result.findings.length > 0 ? await commentableLines() : new Map();
 	planned = plan(report.result, earlierFindings, state, lines);
 }
 

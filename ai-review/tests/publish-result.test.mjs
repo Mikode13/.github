@@ -722,6 +722,28 @@ test('only findings the Actions bot published are collected for the reviewer to 
 	assert.deepEqual(Object.keys(earlier[0]), ['key', 'severity', 'title', 'problem', 'location']);
 });
 
+test('findings reach the summary when GitHub refuses to serve a diff that large', () => {
+	const result = resultWith([blocker('F1'), finding('F2')]);
+	const { status, outputs, summary, review } = publish(result, {
+		env: { STUB_DIFF_STATUS: '406' },
+	});
+
+	assert.equal(status, 1);
+	assert.match(outputs, /outcome=blocked/u);
+	assert.equal(review ?? null, null, 'a comment has no line to go on');
+	assert.match(summary.body.body, /Problem F1\./u);
+	assert.match(summary.body.body, /### Not on a line of the diff[\s\S]*Problem F2\./u);
+
+	// Any other failure still stops the publication, so the review can be run again.
+	const report = { valid: true, outcome: result.outcome, coverage: covered, earlier: [], result };
+	const failed = run(publisher, {
+		env: { REPORT: JSON.stringify(report), STUB_DIFF_STATUS: '500' },
+	});
+	assert.notEqual(failed.status, 0);
+	assert.match(failed.stderr, /failed with 500/u);
+	assert.deepEqual(failed.writes, []);
+});
+
 test('a review that left part of the diff unread is incomplete, and says which files', () => {
 	const { status, outputs, summary, review } = publish(resultWith([finding('F1')]), {
 		report: {
