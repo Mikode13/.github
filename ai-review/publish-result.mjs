@@ -377,6 +377,29 @@ function verdict(report, planned) {
 	}
 }
 
+const names = ({ total = 0, first = [] } = {}, shown = 20) => {
+	const named = first.slice(0, shown).map(path => `\`${sanitize(path)}\``);
+	const more = total - named.length;
+	return named.join(', ') + (more > 0 ? ` and ${String(more)} more` : '');
+};
+
+/** What the reviewer left out, from the calls it made and not from what it says it read. */
+const uncovered = coverage => [
+	...(coverage?.unread?.total > 0
+		? [`- The reviewer did not open the whole diff of ${names(coverage.unread)}.`]
+		: []),
+	...(coverage?.unreadOptional?.total > 0
+		? [
+				`- It did not open the diff of ${names(coverage.unreadOptional)} either, which does not ` +
+					'make the review incomplete: a lockfile is generated.',
+			]
+		: []),
+	...(coverage?.lostCandidates?.first ?? []).map(
+		note =>
+			`- Noted during the review, before its context was compacted, and never decided: ${sanitize(note)}`,
+	),
+];
+
 function renderSummary(report, planned) {
 	const result = report.valid ? report.result : null;
 	const full = ({ finding, items }) =>
@@ -438,10 +461,7 @@ function renderSummary(report, planned) {
 			),
 			...planned.followUp.general.map(item => `- ${sanitize(item)}`),
 		]),
-		...section(
-			'Context not supplied to the reviewer',
-			(report.omissions ?? []).map(omission => `- ${sanitize(omission)}`),
-		),
+		...section('Not covered by this review', uncovered(report.coverage)),
 		'',
 		'---',
 		[`Commit ${commit}`, count(report.attempts ?? 0, 'provider turn'), formatDuration(report.usage)]
@@ -456,7 +476,18 @@ function renderOperatorNotes(report) {
 	const reasons = key => (Array.isArray(report[key]) ? report[key] : []);
 	const result = report.valid ? report.result : null;
 
+	const { filesRead, compactions } = report.coverage ?? {};
+
 	return [
+		...section(
+			'What the reviewer read',
+			filesRead
+				? [
+						`- Files opened: ${String(filesRead.total)}${filesRead.total > 0 ? `: ${names(filesRead, 200)}` : ''}.`,
+						`- Times its context was compacted: ${String(compactions ?? 0)}.`,
+					]
+				: [],
+		),
 		...section(
 			'Perspectives',
 			result
@@ -523,7 +554,8 @@ if (report.valid) {
 	});
 	// The gate follows the outcome revalidation derived, never the report's own outcome field.
 	report = revalidated.valid
-		? { ...report, outcome: revalidated.outcome }
+		? // A review that left part of the change unread is not complete, whatever its result says.
+			{ ...report, outcome: report.coverage?.complete ? revalidated.outcome : 'incomplete' }
 		: incomplete(
 				report,
 				revalidated.errors.map(error => `On revalidation: ${error}`),

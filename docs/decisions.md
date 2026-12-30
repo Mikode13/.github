@@ -218,3 +218,51 @@ now covers every review, including when a draft becomes ready. A failed write st
 and the existing publisher reports a failed review. Drafts and metadata edits still start
 no review. The previous status can remain visible while GitHub schedules the job or if GitHub
 cannot accept status writes.
+
+## The reviewer reads a folder instead of receiving one prompt
+
+**Context.** The reviewer received everything in one message, capped at 1,650,000 bytes, with a cap
+for each file too. A pull request over either was not reviewed at all, as happened to
+[harness#219](https://github.com/Mikode13/harness/pull/219), with 92 files. Raising the caps again
+only moves the point where that happens, and compaction cannot help: it replaces earlier turns with
+a summary, and one message has no earlier turns. One prompt was chosen because a run without
+`--auto-approve` stalled on a permission request and the harness allowed three turns.
+`harness-cli` 2.1.0 has neither limit and can hold an agent to reading one folder.
+[Issue #39](https://github.com/Mikode13/.github/issues/39) has the design.
+
+**Decision.** The prompt keeps what every review needs, and the agent reads the rest from a folder
+with the reviewed files, the default branch's files, and the diff in parts when it is large. The
+caps on the prompt and on each file are gone.
+
+- **What was read is checked, not asked.** The runner compares the parts of the diff with the files
+  `harness-cli` reports as opened. An unread part starts a second pass, and one still unread at the
+  end makes the review `incomplete`. Only lockfiles are exempt.
+- **Parts of 40,000 bytes.** Measured with Claude Code against a stand-in API: it returned files up
+  to about 60,000 bytes whole, and answered one of 90,000 with its first page, as a completed read.
+- **Candidates are written down.** After a compaction, a candidate the reviewer noted and its result
+  does not decide starts a second pass. The agent has no tool to write with, so it notes them in its
+  messages, which `harness-cli` prints.
+- **At most two turns**, as before, now with 35 minutes between them instead of 15 each.
+- **Limits.** The review standard asks for explicit limits for time, turns and context. The time is
+  35 minutes and the turns are two. The context has the model's window as its limit, which
+  compaction holds, instead of a size of ours. The calls the agent makes inside a turn are bounded
+  by its time alone.
+
+**Alternatives considered.**
+
+- Keeping one prompt with a higher cap. It fails the same way later, and every review pays for
+  documents that change little: the harness's decision log alone is over 420,000 bytes.
+- Always reading the diff from the folder. A small one would cost extra calls and nothing would be
+  gained, since it fits in the prompt.
+- A tool that records findings. It would need a server of our own beside the agent, and an exception
+  to a folder that only allows reading.
+- A reviewer for each module and one for the whole, for very large pull requests. Left until this
+  has been tried.
+
+**Consequences.** The size of a pull request no longer decides whether it is reviewed. A large one
+costs more calls and time, and the agent decides which files to open beyond the diff, so a review
+can miss what the whole files would have shown it. The job summary lists what it opened, which is
+how to judge that. Two parts of the design rest on how Claude Code behaves and not on a contract:
+how much one read returns, and that messages reach stderr. The integration suite checks both with
+the pinned release. The first real review runs after
+the pins move, because this repository's own caller uses the revision this change replaces.

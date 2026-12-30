@@ -22,12 +22,13 @@ env:
   # The reviewer is frozen on these revisions so that a result can be attributed to a reviewer,
   # not to whatever the ecosystem published that morning. Changing one is a reviewed change to
   # this file, which callers adopt by moving their pin.
-  HARNESS_PACKAGE: '@mikode13/harness-cli@1.1.0'
+  HARNESS_PACKAGE: '@mikode13/harness-cli@2.1.0'
   SKILL_REVISION: 845dd2e60a550fb8f5f22c446f5e779b772f93dc
   POLICY_REVISION: ae7a364c7ab83e9d155d1f6948c243e509caffb3
   REVIEW_MODEL: opus
   REVIEW_EFFORT: high
-  REVIEW_TIMEOUT_SECONDS: '900'
+  REVIEW_TIMEOUT_SECONDS: '1500'
+  REVIEW_TOTAL_SECONDS: '2100'
 
 jobs:
   # Keep the write at the workflow's own revision. The caller tests compare it with the action.
@@ -57,14 +58,14 @@ jobs:
         shell: bash
 
   # Reads the change and spends the provider credential. It has no write access anywhere, and
-  # it never executes the pull request: the reviewer receives evidence, not a workspace.
+  # it never executes the pull request: the reviewer can only read a folder.
   analyze:
     name: Analyze
     needs: pending
     # Keep the fork check on the job that receives the provider token.
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
-    # Up to eleven minutes of waiting for CI, two reviewer turns of fifteen minutes, and setup.
+    # Up to eleven minutes of waiting for CI, thirty-five of review, and setup.
     timeout-minutes: 50
     environment: ai-review
     permissions:
@@ -170,16 +171,17 @@ jobs:
       - name: Prepare the review workspace
         run: |
           {
-            echo "BASE_DIR=${RUNNER_TEMP}/base"
+            echo "BASE_DIR=${RUNNER_TEMP}/review/trusted"
             echo "EVIDENCE_DIR=${RUNNER_TEMP}/evidence"
-            echo "HEAD_DIR=${GITHUB_WORKSPACE}/head"
+            echo "HEAD_DIR=${RUNNER_TEMP}/review/head"
             echo "OUTPUT_DIR=${RUNNER_TEMP}/work"
             echo "POLICY_DIR=${RUNNER_TEMP}/policy"
+            echo "REVIEW_DIR=${RUNNER_TEMP}/review"
             echo "REVIEWER_DIR=${GITHUB_WORKSPACE}/reviewer/ai-review"
             echo "SKILL_DIR=${RUNNER_TEMP}/skill"
           } >> "$GITHUB_ENV"
 
-          mkdir -p "${RUNNER_TEMP}/base" "${RUNNER_TEMP}/evidence" "${RUNNER_TEMP}/work" \
+          mkdir -p "${RUNNER_TEMP}/review/trusted" "${RUNNER_TEMP}/evidence" "${RUNNER_TEMP}/work" \
             "${RUNNER_TEMP}/policy" "${RUNNER_TEMP}/skill"
 
       - name: Check out the reviewed commit
@@ -189,6 +191,12 @@ jobs:
           path: head
           persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Put the reviewed files in the review folder
+        working-directory: head
+        # The files alone, without .git: `git archive` would leave out what the pull request marks
+        # `export-ignore`, so it could hide a file from its own review.
+        run: git checkout-index --all --prefix="${HEAD_DIR}/"
 
       - name: Extract the trusted base revision
         working-directory: head
@@ -203,9 +211,6 @@ jobs:
           # Path lists are NUL-terminated (-z) so that each path arrives verbatim: without it git
           # C-quotes a non-ASCII or quoted name, and build-prompt.mjs would find no such file.
           git diff -z --name-only "${BASE_SHA}...${HEAD_SHA}" > "${EVIDENCE_DIR}/changed-files.txt"
-          # The diff carries an added file whole unless git treats it as binary, from its content or a
-          # .gitattributes rule, which --numstat reports as "-" lines; build-prompt.mjs supplies those.
-          git diff -z --numstat --diff-filter=A "${BASE_SHA}...${HEAD_SHA}" > "${EVIDENCE_DIR}/added-files.numstat"
 
           gh api "repos/${REPOSITORY}/pulls/${PR_NUMBER}" > "${EVIDENCE_DIR}/pull-request.json"
 
