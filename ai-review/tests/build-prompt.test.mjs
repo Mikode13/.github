@@ -835,15 +835,17 @@ test('a part no turn opened makes the review incomplete, with the result it reac
 });
 
 test('a second pass that fails leaves the first result, still incomplete', () => {
-	const { report } = runReviewer(
-		answering({ response: JSON.stringify(cleanResult()), filesRead: ['changes/001.diff'] }, ''),
-		inParts,
-	);
+	const first = { response: JSON.stringify(cleanResult()), filesRead: ['changes/001.diff'] };
+	// It may have opened the missing part all the same, but the result that stands does not cover it.
+	for (const second of ['', { response: '{"version": 1}', filesRead: ['changes/002.diff'] }]) {
+		const { report } = runReviewer(answering(first, second), inParts);
 
-	assert.equal(report.valid, true);
-	assert.equal(report.outcome, 'incomplete');
-	assert.deepEqual(report.errors, []);
-	assert.ok(report.failedRepairReasons.length > 0);
+		assert.equal(report.valid, true);
+		assert.equal(report.outcome, 'incomplete');
+		assert.deepEqual(report.coverage.unread.first, ['src/b.js']);
+		assert.deepEqual(report.errors, []);
+		assert.ok(report.failedRepairReasons.length > 0);
+	}
 });
 
 const decided = id => ({

@@ -215,9 +215,9 @@ Built for three merged pull requests with this revision and the previous one, on
 
 | Pull request                                                        | Diff          | Previous prompt                      | This prompt   |
 | ------------------------------------------------------------------- | ------------- | ------------------------------------ | ------------- |
-| [harness#219](https://github.com/Mikode13/harness/pull/219)         | 502,693 bytes | Did not fit, so nothing was reviewed | 323,830 bytes |
-| [harness-cli#37](https://github.com/Mikode13/harness-cli/pull/37)   | 30,780 bytes  | 255,170 bytes                        | 188,457 bytes |
-| [harness-docs#16](https://github.com/Mikode13/harness-docs/pull/16) | 32,280 bytes  | 269,184 bytes                        | 228,622 bytes |
+| [harness#219](https://github.com/Mikode13/harness/pull/219)         | 502,693 bytes | Did not fit, so nothing was reviewed | 323,952 bytes |
+| [harness-cli#37](https://github.com/Mikode13/harness-cli/pull/37)   | 30,780 bytes  | 255,170 bytes                        | 188,484 bytes |
+| [harness-docs#16](https://github.com/Mikode13/harness-docs/pull/16) | 32,280 bytes  | 269,184 bytes                        | 228,649 bytes |
 
 The diff of the first one is read in 24 parts. No real review has run with this revision yet, so
 its time, its tokens and the quality of its findings are not measured.

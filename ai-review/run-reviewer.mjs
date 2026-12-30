@@ -200,7 +200,8 @@ function interpret(turn) {
 		outputTokens: tokens?.outputTokens ?? null,
 		duration: duration ?? null,
 	});
-	for (const path of envelope.value.filesRead ?? []) filesRead.add(path);
+	const opened = envelope.value.filesRead ?? [];
+	for (const path of opened) filesRead.add(path);
 	compactions += envelope.value.compactions ?? 0;
 	// Without a compaction the reviewer still had its instructions and its own notes in view when it
 	// replied. One replaces them with a summary.
@@ -218,6 +219,7 @@ function interpret(turn) {
 			errors: [`The reviewer did not return JSON: ${body.error}`],
 			candidates,
 			compacted,
+			opened,
 			reply: envelope.value.response,
 		};
 	}
@@ -225,13 +227,21 @@ function interpret(turn) {
 
 	const validation = validateResult(body.value, expected);
 	return validation.valid
-		? { result: validation.result, reply: envelope.value.response, candidates, compacted, findings }
+		? {
+				result: validation.result,
+				reply: envelope.value.response,
+				candidates,
+				compacted,
+				findings,
+				opened,
+			}
 		: {
 				errors: validation.errors,
 				reply: envelope.value.response,
 				candidates,
 				compacted,
 				findings,
+				opened,
 			};
 }
 
@@ -262,8 +272,14 @@ const buildReport = JSON.parse(readFileSync(join(workDirectory, 'build-report.js
 const decidedIn = result =>
 	new Set((result?.verification ?? []).map(({ candidate_id }) => candidate_id));
 
-/** The parts of the diff no turn opened. */
-const unreadParts = () => buildReport.parts.filter(({ name }) => !filesRead.has(name));
+/** What the turns behind the result opened. What a rejected turn read is in no result. */
+const covered = new Set();
+const cover = ({ opened = [] }) => {
+	for (const path of opened) covered.add(path);
+};
+
+/** The parts of the diff the result does not cover. */
+const unreadParts = () => buildReport.parts.filter(({ name }) => !covered.has(name));
 
 /**
  * The candidates a compacted turn may have forgotten: those it wrote down and `result` gives no
@@ -351,6 +367,7 @@ if (!process.env.CLAUDE_CODE_OAUTH_TOKEN) {
 } else {
 	attempts = 1;
 	let attempt = interpret(await runTurn(promptPath, timeoutMs));
+	cover(attempt);
 	const replied = typeof attempt.reply === 'string' && attempt.reply.trim() !== '';
 	const unread = unreadParts().filter(({ required }) => required);
 	lost = replied ? lostCandidates(attempt.result, attempt.candidates) : [];
@@ -401,6 +418,7 @@ if (!process.env.CLAUDE_CODE_OAUTH_TOKEN) {
 				...lostCandidates(second.result, second.candidates),
 			];
 			summarized = second.compacted;
+			cover(second);
 			attempt = second;
 		} else {
 			failedRepairReasons = bounded(second.errors);
