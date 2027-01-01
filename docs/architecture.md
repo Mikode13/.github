@@ -33,7 +33,7 @@ that proves they work:
 
 Where logic can live is decided by the artifact, not by how much of it there is. A composite
 action runs from a checkout of this repository, so `ai-review/` keeps its behaviour in sibling
-ES modules — `build-prompt.mjs`, `collect-earlier-findings.mjs`, `contract.mjs`,
+ES modules — `build-prompt.mjs`, `change-diff.mjs`, `collect-earlier-findings.mjs`, `contract.mjs`,
 `publish-result.mjs`, `review-state.mjs`, `run-reviewer.mjs` — which lint, type-check and
 unit-test like any other source.
 
@@ -86,7 +86,9 @@ adding them would defeat the reason they exist.
 Dependencies point outward. Nothing here imports from a consuming repository; a consumer
 names a commit of this one. Every external dependency is pinned by SHA or exact version: the
 policy revision in `Mikode13/engineering`, the skills revision in `Mikode13/skills`, the
-`@mikode13/harness-cli` release the reviewer runs, and every third-party action.
+`@mikode13/harness-cli` release the reviewer runs, and every third-party action. That release is
+also a development dependency, so the integration suite proves what the reviewer cannot do with
+the version that runs; the suite fails when the two differ.
 
 The public contracts are:
 
@@ -97,8 +99,9 @@ The public contracts are:
   trusting what triggered it.
 - **The `pending`, `analyze` and `publish` action interfaces** and the commit status
   `AI Review / required`.
-- **The review report object**, defined by `ai-review/contract.mjs`. It is the seam between
-  `analyze` and `publish`. Both validate it independently.
+- **The review report object**. It is the seam between `analyze` and `publish`. Both validate its
+  result independently against `ai-review/contract.mjs`, and both derive `incomplete` from its
+  `coverage`, which says what the reviewer left unread.
 
 ## Important flows
 
@@ -110,9 +113,10 @@ cancelled or was unexpectedly skipped.
 
 **A review.** Every eligible review starts with `pending`, which marks the head commit
 pending. Only a successful write allows `analyze` to start. It waits for `CI / required` on
-the reviewed commit, collects the diff, the reviewed files, the intent sources and the trusted
-base context, builds one prompt within a fixed budget, runs the pinned reviewer, and validates
-the reply. The report travels to
+the reviewed commit, collects the diff and the intent sources, writes the reviewed files, the
+trusted files and a large diff in one folder, and builds the prompt. The pinned reviewer can read
+that folder and nothing else. The runner validates its reply and checks what it opened against the
+parts of the diff. The report travels to
 `publish` as a job output; `publish` re-validates it, writes the comments and the summary, and
 reports the status explicitly against the reviewed commit. [`ai-review.md`](ai-review.md)
 covers the behaviour in full.

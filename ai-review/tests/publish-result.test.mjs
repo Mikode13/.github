@@ -164,6 +164,17 @@ function run(script, { threads = [], comments = [], env = {} } = {}) {
 	};
 }
 
+const covered = {
+	complete: true,
+	unread: { total: 0, first: [] },
+	unreadOptional: { total: 0, first: [] },
+	notShown: { total: 0, first: [] },
+	lostCandidates: { total: 0, first: [] },
+	instructionsSummarized: false,
+	filesRead: { total: 0, first: [] },
+	compactions: 0,
+};
+
 /**
  * Publishes `result` with `earlier` as the findings the reviewer was asked to recheck. Returns
  * the run with the posted review, the summary comment body, and the replies picked out.
@@ -180,6 +191,7 @@ function publish(result, { earlier = [], report = {}, threads, comments, env } =
 				valid: true,
 				outcome: result.outcome,
 				errors: [],
+				coverage: covered,
 				earlier,
 				result,
 				...report,
@@ -708,4 +720,82 @@ test('only findings the Actions bot published are collected for the reviewer to 
 		['Finding F1', 'Finding F2'],
 	);
 	assert.deepEqual(Object.keys(earlier[0]), ['key', 'severity', 'title', 'problem', 'location']);
+});
+
+test('findings reach the summary when GitHub refuses to serve a diff that large', () => {
+	const result = resultWith([blocker('F1'), finding('F2')]);
+	const { status, outputs, summary, review } = publish(result, {
+		env: { STUB_DIFF_STATUS: '406' },
+	});
+
+	assert.equal(status, 1);
+	assert.match(outputs, /outcome=blocked/u);
+	assert.equal(review ?? null, null, 'a comment has no line to go on');
+	assert.match(summary.body.body, /Problem F1\./u);
+	assert.match(summary.body.body, /### Not on a line of the diff[\s\S]*Problem F2\./u);
+
+	// Any other failure still stops the publication, so the review can be run again.
+	const report = { valid: true, outcome: result.outcome, coverage: covered, earlier: [], result };
+	const failed = run(publisher, {
+		env: { REPORT: JSON.stringify(report), STUB_DIFF_STATUS: '500' },
+	});
+	assert.notEqual(failed.status, 0);
+	assert.match(failed.stderr, /failed with 500/u);
+	assert.deepEqual(failed.writes, []);
+});
+
+test('a review that left part of the diff unread is incomplete, and says which files', () => {
+	const { status, outputs, summary, review } = publish(resultWith([finding('F1')]), {
+		report: {
+			coverage: {
+				...covered,
+				complete: false,
+				unread: { total: 23, first: ['src/<b>@team.js', 'src/other.js'] },
+				unreadOptional: { total: 1, first: ['pnpm-lock.yaml'] },
+				notShown: { total: 1, first: ['assets/image.png'] },
+				lostCandidates: { total: 3, first: ['C2: src/a.js:9, a race'] },
+				instructionsSummarized: true,
+			},
+		},
+	});
+
+	assert.equal(status, 1);
+	assert.match(outputs, /outcome=incomplete/u);
+	assert.equal(review.comments.length, 1, 'what the review did find is still published');
+	const [, section] = summary.body.body.split('### Not covered by this review');
+	assert.match(
+		section,
+		/did not read all it had to of `src\/&lt;b&gt;@\u200bteam\.js`, `src\/other\.js` and 21 more\./u,
+	);
+	assert.match(section, /did not open the diff of `pnpm-lock\.yaml` either/u);
+	assert.match(section, /content of `assets\/image\.png` is binary/u);
+	assert.match(section, /from a summary of its instructions/u);
+	assert.match(
+		section,
+		/not decided in the last: C2: src\/a\.js:9, a race\n- 3 such notes in all/u,
+	);
+});
+
+test('a report that does not say what was read is never taken as a complete review', () => {
+	const { status, outputs } = publish(resultWith([]), { report: { coverage: undefined } });
+
+	assert.equal(status, 1);
+	assert.match(outputs, /outcome=incomplete/u);
+});
+
+test('the job summary records what the reviewer read and whether its context was compacted', () => {
+	const { status, summary, jobSummary } = publish(resultWith([]), {
+		report: {
+			coverage: {
+				...covered,
+				filesRead: { total: 2, first: ['changes/001.diff', 'head/src/a.js'] },
+				compactions: 1,
+			},
+		},
+	});
+
+	assert.equal(status, 0);
+	assert.doesNotMatch(summary.body.body, /Not covered by this review/u);
+	assert.match(jobSummary, /Files opened: 2: `changes\/001\.diff`, `head\/src\/a\.js`\./u);
+	assert.match(jobSummary, /Times its context was compacted: 1\./u);
 });

@@ -71,7 +71,10 @@ export function createGitHub(token) {
 			},
 			...(body ? { body: JSON.stringify(body) } : {}),
 		});
-		if (!response.ok) throw new Error(`${method} ${path} failed with ${response.status}`);
+		if (!response.ok) {
+			const error = new Error(`${method} ${path} failed with ${response.status}`);
+			throw Object.assign(error, { status: response.status });
+		}
 		return accept.endsWith('diff') ? response.text() : response.json();
 	}
 

@@ -218,3 +218,61 @@ now covers every review, including when a draft becomes ready. A failed write st
 and the existing publisher reports a failed review. Drafts and metadata edits still start
 no review. The previous status can remain visible while GitHub schedules the job or if GitHub
 cannot accept status writes.
+
+## The reviewer reads a folder instead of receiving one prompt
+
+**Context.** The reviewer received everything in one message, capped at 1,650,000 bytes, with a cap
+for each file too. A pull request over either was not reviewed at all, as happened to
+[harness#219](https://github.com/Mikode13/harness/pull/219), with 92 files. Raising the caps again
+only moves the point where that happens, and compaction cannot help: it replaces earlier turns with
+a summary, and one message has no earlier turns. One prompt was chosen because a run without
+`--auto-approve` stalled on a permission request and the harness allowed three turns.
+`harness-cli` 2.1.0 has neither limit and can hold an agent to reading one folder.
+[Issue #39](https://github.com/Mikode13/.github/issues/39) has the design.
+
+**Decision.** The prompt keeps what every review needs, and the agent reads the rest from a folder
+with the reviewed files, the default branch's files, and the diff in parts when it is large. The
+caps on the prompt and on each file are gone.
+
+- **The documents a change is judged against are read whole.** The trusted architecture, decisions
+  and README travel in the prompt, and one over 131,072 bytes is read in parts like a large diff. It
+  costs about 170,000 tokens for the decision log of the harness, and a search would miss the
+  decision nobody thought to look for.
+- **What was read is checked, not asked.** The runner compares the parts with the files
+  `harness-cli` reports as opened. An unread part starts a second pass, and one still unread at the
+  end makes the review `incomplete`. Only lockfiles are exempt.
+- **Parts of 24,000 bytes.** Claude Code answers a file over 25,000 tokens with its first page, as a
+  completed read. Measured against a stand-in API that counts tokens at several densities: at 1.4
+  characters a token, as dense text such as base64 may have, 40,000 characters came back cut, and at
+  2.5 they came back whole. A token takes at least one byte, so 24,000 bytes always fit.
+- **A compacted review is always checked.** A compaction replaces the prompt with a summary, so the
+  result would be given without the trust rules and the contract in full. A second pass has them
+  again and checks it. One that is compacted too leaves the review `incomplete`.
+- **Candidates are written down.** The second pass has to decide each one the first noted and did not
+  decide or left unresolved, and each finding it reported, or the review is `incomplete`. The agent has no tool to write with, so it notes them in its messages,
+  which `harness-cli` prints.
+- **At most two turns**, as before, now with 35 minutes between them instead of 15 each.
+- **Limits.** The review standard asks for explicit limits for time, turns and context. The time is
+  35 minutes and the turns are two. The context has 400,000 tokens, given to Claude Code as its
+  auto-compact window. That is also its default today for the model in use; measured with the
+  stand-in API, both compact at about 367,000. It is set so that a new release cannot move it. The
+  calls the agent makes inside a turn are bounded by its time alone.
+
+**Alternatives considered.**
+
+- Keeping one prompt with a higher cap. It fails the same way later.
+- Always reading the diff from the folder. A small one would cost extra calls and nothing would be
+  gained, since it fits in the prompt.
+- A tool that records findings. It would need a server of our own beside the agent, and an exception
+  to a folder that only allows reading.
+- A reviewer for each module and one for the whole, for very large pull requests. Left until this
+  has been tried.
+
+**Consequences.** The size of a pull request no longer decides whether it is reviewed. A large one
+costs more calls and time, and the agent decides which files to open beyond the diff, so a review
+can miss what the whole files would have shown it. The job summary lists what it opened, which is
+how to judge that. Two parts of the design rest on how Claude Code behaves and not on a contract:
+how much one read returns, and that messages reach stderr. The integration suite checks both with
+the pinned release. A review in the harness starts near
+300,000 tokens, because its decision log is read whole, so one that explores much is compacted and
+takes a second pass. The first real review runs after the pins move, because this repository's own caller uses the revision this change replaces.
