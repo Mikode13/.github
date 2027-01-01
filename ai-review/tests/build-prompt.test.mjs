@@ -6,6 +6,7 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	rmSync,
 	symlinkSync,
 	writeFileSync,
 } from 'node:fs';
@@ -39,6 +40,22 @@ const changePaths = (directories, paths) => {
 	write(join(directories.evidence, 'change.diff'), paths.map(diffOf).join(''));
 };
 
+/** A review guide that lists `documents`, each with its condition. */
+const guideOf = (documents = {}) =>
+	[
+		'# Reviewing slop-lab\n',
+		'Look at the locks first.\n',
+		'| Document | What it holds | Read it when |',
+		'| -------- | ------------- | ------------ |',
+		...Object.entries(documents).map(
+			([path, condition]) => `| \`${path}\` | Text | ${condition} |`,
+		),
+		'',
+	].join('\n');
+
+const guide = (directories, documents) =>
+	write(join(directories.base, 'REVIEW.md'), guideOf(documents));
+
 /** Lays out the directories the workflow prepares, with the given files changed at head. */
 function workspace(changed) {
 	const root = mkdtempSync(join(tmpdir(), 'ai-review-build-'));
@@ -52,6 +69,9 @@ function workspace(changed) {
 	for (const directory of Object.values(directories)) mkdirSync(directory, { recursive: true });
 
 	write(join(directories.base, 'AGENTS.md'), 'Trusted repository instructions.\n');
+	// The guide is at head too, as in any change that does not touch it.
+	guide(directories);
+	write(join(directories.head, 'REVIEW.md'), guideOf());
 	write(join(directories.skill, 'skills/mikode-review/SKILL.md'), 'Review skill.\n');
 	write(join(directories.skill, 'skills/mikode-review/references/contract.md'), 'Contract.\n');
 	write(
@@ -498,30 +518,132 @@ test('a path with a line break cannot forge a prompt line outside a fence', () =
 	assert.deepEqual([...manifestOf(prompt).keys()], paths);
 });
 
-test('a trusted document too large for the prompt is read whole, in parts', () => {
+test('the guide says what goes in the prompt, what stays in the folder and when it is read', () => {
 	const directories = workspace({ 'src/small.js': 'after\n' });
 	const decisions = `# Decisions\n${'entry\n'.repeat(200)}LAST\n`;
 	write(join(directories.base, 'docs/decisions.md'), decisions);
 	write(join(directories.base, 'docs/architecture.md'), '# Architecture\nBoundaries.\n');
-	const { parts } = build(directories, { DOCUMENT_LIMIT: '1000', DIFF_PART_LIMIT: '1000' });
+	write(join(directories.base, 'docs/learnings.md'), '# Learnings\nShort.\n');
+	write(join(directories.base, 'README.md'), '# Not listed\n');
+	guide(directories, {
+		'docs/decisions.md': 'The change departs from a choice',
+		'docs/learnings.md': 'The change touches a lock',
+	});
+	const { parts, documents } = build(directories, { DIFF_PART_LIMIT: '1000' });
 	const prompt = promptOf(directories);
 
-	assert.match(prompt, /===== Trusted architecture .* =====\n# Architecture\nBoundaries\./u);
+	assert.match(prompt, /===== Trusted review guide [^\n]*=====\n# Reviewing slop-lab\n/u);
+	// The standard has the architecture always read, whether or not the guide lists it.
 	assert.match(
 		prompt,
-		/===== Trusted decisions .* =====\nThis document is 1217 bytes, [^:]*: documents\/001\.md, documents\/002\.md\./u,
+		/===== Trusted docs\/architecture\.md .* =====\n# Architecture\nBoundaries\./u,
 	);
-	assert.deepEqual(parts, [
-		{ name: 'documents/001.md', paths: ['trusted/docs/decisions.md'], required: true },
-		{ name: 'documents/002.md', paths: ['trusted/docs/decisions.md'], required: true },
+	assert.doesNotMatch(prompt, /# Decisions|# Learnings|# Not listed/u);
+	assert.deepEqual(documents, [
+		{ ref: 'docs/decisions.md', always: false },
+		{ ref: 'docs/learnings.md', always: false },
+		{ ref: 'docs/architecture.md', always: true },
 	]);
-	const read = parts.map(({ name }) => readFileSync(join(directories.review, name), 'utf8'));
+	const part = (name, document) => ({ name, paths: [document], required: false, document });
+	assert.deepEqual(parts, [
+		part('documents/001.md', 'docs/decisions.md'),
+		part('documents/002.md', 'docs/decisions.md'),
+		part('trusted/docs/learnings.md', 'docs/learnings.md'),
+	]);
+	assert.ok(
+		prompt.includes(
+			'{"ref":"docs/decisions.md","condition":"The change departs from a choice",' +
+				'"read":["documents/001.md","documents/002.md"]}\n',
+		),
+	);
+	const read = ['001', '002'].map(name =>
+		readFileSync(join(directories.review, `documents/${name}.md`), 'utf8'),
+	);
 	assert.equal(
 		read.join('').replace('("trusted/docs/decisions.md", continued)\n', ''),
 		decisions,
 		'the parts lose some of the document',
 	);
-	assert.match(prompt, /"decisions": \[\s*\{\s*"ref": "docs\/decisions\.md"/u);
+	assert.match(prompt, /"review_guide": \{\s*"source": \{\s*"ref": "REVIEW\.md"/u);
+});
+
+test('a document always read that does not fit in the prompt is required in parts', () => {
+	const directories = workspace({ 'src/small.js': 'after\n' });
+	write(join(directories.base, 'docs/architecture.md'), 'line\n'.repeat(300));
+	guide(directories, { 'docs/architecture.md': 'Only on Mondays' });
+	const { parts } = build(directories, { DOCUMENT_LIMIT: '1000', DIFF_PART_LIMIT: '1000' });
+
+	assert.deepEqual(
+		parts.map(({ name, required }) => [name, required]),
+		[
+			['documents/001.md', true],
+			['documents/002.md', true],
+		],
+	);
+});
+
+test('without a guide that can be followed the review stops before the provider, and says why', () => {
+	const row = (path, condition) => guideOf({ [path]: condition });
+	for (const [text, reason] of [
+		[null, /has no REVIEW\.md, .*templates\/REVIEW\.template\.md/u],
+		['# Reviewing\n', /no table whose first column is "Document"/u],
+		[row('docs/gone.md', 'Always'), /lists docs\/gone\.md, which is not a file/u],
+		[row('docs', 'Always'), /lists docs, which is not a file/u],
+		[row('../head/src/small.js', 'Always'), /which is not a file/u],
+		[row('AGENTS.md', ''), /does not say when to read AGENTS\.md/u],
+		[`${row('AGENTS.md', 'Always')}{{List the parts}}\n`, /placeholder \{\{List the parts\}\}/u],
+	]) {
+		const directories = workspace({ 'src/small.js': 'after\n' });
+		const path = join(directories.base, 'REVIEW.md');
+		if (text === null) rmSync(path);
+		else write(path, text);
+		build(directories);
+		const run = spawnSync(process.execPath, [runner], {
+			encoding: 'utf8',
+			env: environment(directories, {
+				GITHUB_OUTPUT: join(directories.work, 'github-output'),
+				REVIEWER_COMMAND: join(directories.work, 'must-not-run'),
+			}),
+		});
+		assert.equal(run.status, 0, run.stderr);
+		const report = JSON.parse(readFileSync(join(directories.work, 'review-report.json'), 'utf8'));
+		assert.equal(report.outcome, 'incomplete');
+		assert.equal(report.attempts, 0);
+		assert.equal(report.errors.length, 1);
+		assert.match(report.errors[0], reason);
+	}
+});
+
+test('a guide can link its documents and mention a GitHub expression', () => {
+	const directories = workspace({ 'src/small.js': 'after\n' });
+	write(join(directories.base, 'docs/a.md'), '# A\n');
+	write(
+		join(directories.base, 'REVIEW.md'),
+		'Never print `${{ secrets.TOKEN }}`.\n\n| Document | Read it when |\n| --- | --- |\n| [A](docs/a.md) | A \\| B changes |\n',
+	);
+	const { documents, stop } = build(directories);
+
+	assert.equal(stop, undefined);
+	assert.deepEqual(documents, [{ ref: 'docs/a.md', always: false }]);
+	assert.match(promptOf(directories), /"condition":"A \| B changes"/u);
+});
+
+test('a change that would break the guide is pointed out to its own review', () => {
+	const section = /===== The review guide this change leaves =====\n([\s\S]*?)\n\n=====/u;
+	const directories = workspace({ 'src/small.js': 'after\n' });
+	build(directories);
+	assert.doesNotMatch(promptOf(directories), section);
+
+	write(join(directories.head, 'REVIEW.md'), guideOf({ 'docs/moved.md': 'Always' }));
+	build(directories);
+	const [, body] = section.exec(promptOf(directories));
+	assert.match(body, /<<UNTRUSTED-[^\n]*>>\n"it lists docs\/moved\.md, which is not a file/u);
+});
+
+test('the prompt states nothing that is true of one repository only', () => {
+	const directories = workspace({ 'src/small.js': 'after\n' });
+	build(directories);
+	assert.doesNotMatch(promptOf(directories), /teaching material|known defects/u);
 });
 
 test('the code review is supplied with the philosophy it reviews against', () => {
@@ -572,7 +694,7 @@ test('a missing environment credential yields an incomplete review before the pr
 function cleanResult() {
 	const repository = 'Mikode13/slop-lab';
 	const clean = {
-		version: 2,
+		version: 3,
 		scope: { repository, base, head, paths: ['src/small.js'] },
 		outcome: 'clean',
 		perspectives: Object.fromEntries(
@@ -590,6 +712,7 @@ function cleanResult() {
 		findings: [],
 		verification: [],
 		rechecks: [],
+		documents: [],
 		limitations: [],
 		questions: [],
 		context: [],
@@ -603,8 +726,12 @@ function cleanResult() {
  * Builds a prompt, runs the runner against a stand-in reviewer whose module body is
  * `script`, and returns the run and the report it wrote.
  */
-function runReviewer(script, { earlier = [], changed = ['src/small.js'], overrides = {} } = {}) {
+function runReviewer(
+	script,
+	{ earlier = [], changed = ['src/small.js'], overrides = {}, prepare = () => {} } = {},
+) {
 	const directories = workspace(Object.fromEntries(changed.map(path => [path, 'after\n'])));
+	prepare(directories);
 	write(join(directories.evidence, 'earlier-findings.json'), JSON.stringify(earlier));
 	const { parts } = build(directories, overrides);
 
@@ -932,9 +1059,7 @@ test('a candidate the first pass could not settle has to be decided by the secon
 			[
 				{ compactions: 1, stderr: 'CANDIDATE C2: src/a.js:9, a race\n' },
 				{},
-				first.version === 1
-					? 'C2: src/a.js:9, a race'
-					: 'C2: src/a.js:9, a race (left unresolved: The caller was not read.)',
+				'C2: src/a.js:9, a race (left unresolved: The caller was not read.)',
 			],
 		]) {
 			const run = second =>
@@ -1102,15 +1227,6 @@ test('an ID a compacted review used twice counts as a candidate it forgot', () =
 	]);
 });
 
-test('without a compaction the notes start no second pass', () => {
-	const { report } = runReviewer(
-		answering({ response: JSON.stringify(cleanResult()), stderr: notes }),
-	);
-
-	assert.equal(report.attempts, 1);
-	assert.equal(report.outcome, 'clean');
-});
-
 test('the second turn gets only the time the review has left', () => {
 	const { report } = runReviewer(
 		answering({ response: JSON.stringify(cleanResult()), filesRead: [] }),
@@ -1201,10 +1317,129 @@ test('the prompt names the base the diff starts from and the revision the truste
 	const prompt = readFileSync(join(directories.work, 'prompt.txt'), 'utf8');
 
 	assert.match(prompt, new RegExp(`against the base ${base}`, 'u'));
-	assert.match(prompt, new RegExp(`decisions below come from ${trustedRevision}`, 'u'));
+	assert.match(prompt, new RegExp(`its documents come from ${trustedRevision}`, 'u'));
 	assert.match(
 		prompt,
 		new RegExp(`"ref": "AGENTS\\.md",\\s*"revision": "${trustedRevision}"`, 'u'),
 	);
 	assert.match(prompt, new RegExp(`"base": "${base}"`, 'u'));
+});
+
+test('a candidate a review says nothing of is asked about, compacted or not', () => {
+	const silent = JSON.stringify(cleanResult());
+	const deciding = JSON.stringify({
+		...cleanResult(),
+		verification: [decided('LOST-1'), decided('LOST-2')],
+	});
+	for (const [second, outcome] of [
+		[silent, 'incomplete'],
+		[deciding, 'clean'],
+	]) {
+		const { report } = runReviewer(answering({ response: silent, stderr: notes }, second));
+		assert.equal(report.attempts, 2);
+		assert.equal(report.outcome, outcome);
+	}
+
+	const complete = JSON.stringify({
+		...cleanResult(),
+		verification: [decided('C1'), decided('c2')],
+	});
+	const { report } = runReviewer(answering({ response: complete, stderr: notes }));
+	assert.equal(report.attempts, 1);
+	assert.equal(report.outcome, 'clean');
+});
+
+test('a note the runner cannot read is asked about, and one that repeats a candidate is not', () => {
+	const stderr = [
+		'CANDIDATE C1: src/a.js:1, one',
+		'CANDIDATE C1 is rejected, the caller checks it.',
+		'- **CANDIDATE** src/b.js:2, two',
+		'| CANDIDATE 3 | src/c.js:3 |',
+		'The word CANDIDATE inside a sentence.',
+	].join('\n');
+	const response = JSON.stringify({ ...cleanResult(), verification: [decided('C1')] });
+	const { report } = runReviewer(answering({ response, stderr }, response));
+
+	assert.equal(report.outcome, 'incomplete');
+	assert.deepEqual(report.coverage.lostCandidates.first, [
+		'NOTE-1: CANDIDATE** src/b.js:2, two',
+		'NOTE-2: CANDIDATE 3 | src/c.js:3 |',
+	]);
+});
+
+test('a repair that loses something of the reply it corrects leaves the review incomplete', () => {
+	const finding = {
+		...shapeExamples.finding,
+		title: 'It "leaks"',
+		location: { path: 'src/a.js', revision: null, line: 1, symbol: null },
+	};
+	const whole = {
+		...cleanResult(),
+		outcome: 'concerns',
+		findings: [finding],
+		verification: [{ ...shapeExamples.verification, finding_id: finding.id }, decided('C2')],
+	};
+	whole.perspectives.correctness_regression.finding_ids = [finding.id];
+	const clean = cleanResult();
+	const settled = { ...clean, verification: [decided('C2')] };
+	const unsettled = { ...clean, verification: [{ ...decided('C2'), disposition: 'unresolved' }] };
+	const invalid = result => JSON.stringify({ ...result, version: 1 });
+
+	for (const [first, second, outcome, lost] of [
+		[invalid(whole), whole, 'concerns', []],
+		[invalid(whole), clean, 'incomplete', ['SHOULD FIX, src/a.js, It "leaks"']],
+		// Not even JSON: the titles are all that can be told.
+		[`${JSON.stringify(whole)},}`, whole, 'concerns', []],
+		[`${JSON.stringify(whole)},}`, clean, 'incomplete', ['It "leaks"']],
+		[
+			invalid({ ...clean, findings: [{ problem: 'A leak.' }] }),
+			clean,
+			'incomplete',
+			['A finding of the first reply that had no title'],
+		],
+		[invalid(unsettled), settled, 'incomplete', ['C2 (left unresolved: The caller checks it.)']],
+	]) {
+		const { report } = runReviewer(answering(first, JSON.stringify(second)));
+		assert.equal(report.attempts, 2);
+		assert.equal(report.outcome, outcome);
+		assert.deepEqual(report.coverage.lostCandidates.first, lost);
+	}
+});
+
+test('a document the change needed has to be read whole, and one it did not need costs nothing', () => {
+	const ref = 'docs/decisions.md';
+	const layout = {
+		prepare: directories => {
+			write(join(directories.base, ref), 'entry\n'.repeat(300));
+			guide(directories, { [ref]: 'The change departs from a choice' });
+		},
+		overrides: { DIFF_PART_LIMIT: '1000' },
+	};
+	const reply = needed =>
+		JSON.stringify({ ...cleanResult(), documents: [{ ref, needed, reason: 'A reason.' }] });
+	const all = ['documents/001.md', 'documents/002.md'];
+
+	const unneeded = runReviewer(answering(reply(false)), layout).report;
+	assert.equal(unneeded.attempts, 1);
+	assert.equal(unneeded.outcome, 'clean');
+	assert.equal(unneeded.coverage.unreadOptional.total, 0);
+
+	const read = runReviewer(answering({ response: reply(true), filesRead: all }), layout).report;
+	assert.equal(read.attempts, 1);
+	assert.equal(read.outcome, 'clean');
+
+	const partly = { response: reply(true), filesRead: all.slice(0, 1) };
+	const { report, directories } = runReviewer(answering(partly), layout);
+	assert.equal(report.attempts, 2);
+	assert.equal(report.outcome, 'incomplete');
+	assert.deepEqual(report.coverage.unread, { total: 1, first: [ref] });
+	assert.match(
+		readFileSync(join(directories.work, 'prompt-1.txt'), 'utf8'),
+		/did not cover these parts[^:]*:\n- documents\/002\.md\n\n/u,
+	);
+
+	// A result that does not say whether it needed the document is not a valid one.
+	const silent = runReviewer(answering(JSON.stringify(cleanResult())), layout).report;
+	assert.equal(silent.outcome, 'incomplete');
+	assert.ok(silent.failedRepairReasons.includes(`The result does not say if ${ref} was needed.`));
 });

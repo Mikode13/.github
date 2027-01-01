@@ -6,7 +6,10 @@ export interface ToolCall {
 	input: Record<string, unknown>;
 }
 
-/** One answer of the model: what it says, the calls it makes at once, and how full its context is. */
+/**
+ * One answer of the model: what it says, the calls it makes at once, and how full its context is.
+ * With no calls and no text it is the final reply of a turn, and the next step starts another.
+ */
 export interface ModelStep {
 	text?: string;
 	calls: ToolCall[];
@@ -86,7 +89,7 @@ export async function startFakeAnthropicApi(
 					usage: { input_tokens: contextTokens, output_tokens: 1 },
 				},
 			});
-			const says = step === undefined || step.text !== undefined;
+			const says = calls.length === 0 || step?.text !== undefined;
 			if (says) {
 				send('content_block_start', { index: 0, content_block: { type: 'text', text: '' } });
 				send('content_block_delta', { index: 0, delta: { type: 'text_delta', text } });

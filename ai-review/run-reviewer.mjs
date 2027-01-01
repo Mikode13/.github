@@ -7,14 +7,14 @@
  * validated against the contract.
  *
  * The agent reads what it needs from a folder, so a valid result is not enough: it has to have
- * opened every part of the diff, and, if its context was compacted, to account for each candidate
- * it had written down. The envelope says which files it opened, from its tool calls and not from
- * what it claims.
+ * opened every part of the diff and of each document of the review guide it says the change needed,
+ * and to account for each candidate it had written down. The envelope says which files it opened,
+ * from its tool calls and not from what it claims.
  *
  * One more turn is allowed: a repair when only the shape of the reply is wrong, or a second pass
  * over the folder when something was left out. Every other failure path, a non-zero exit, an empty
  * answer, an unusable envelope, a result that fails validation twice, or the deadline, produces
- * `incomplete`, never a clean review, and so does a part of the diff still unread at the end.
+ * `incomplete`, never a clean review, and so does a part still unread at the end.
  */
 
 import { spawn } from 'node:child_process';
@@ -22,7 +22,7 @@ import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { validateResult } from './contract.mjs';
+import { contractVersion, validateResult } from './contract.mjs';
 
 const environment = key => {
 	const value = process.env[key];
@@ -53,7 +53,9 @@ const startedAt = Date.now();
 // revalidates it against the same list, so the list travels in the report.
 const earlierPath = join(evidenceDirectory, 'earlier-findings.json');
 const earlier = existsSync(earlierPath) ? JSON.parse(readFileSync(earlierPath, 'utf8')) : [];
-const expected = { repository, base: baseSha, head: headSha, earlier };
+const buildReport = JSON.parse(readFileSync(join(workDirectory, 'build-report.json'), 'utf8'));
+const { documents } = buildReport;
+const expected = { repository, base: baseSha, head: headSha, earlier, documents };
 const usage = [];
 const filesRead = new Set();
 let compactions = 0;
@@ -156,34 +158,64 @@ function reportProgress(turn) {
  * Collects the candidates the reviewer wrote down, one line each, as the prompt asks. The
  * response carries only the final result, but every message of the agent reaches stderr. A model
  * may write its notes as a list or in bold, so Markdown around one is passed over.
+ *
+ * A line that starts like a note and is not one the runner can read is kept as it is, under an ID
+ * of the runner's. No result decides that ID, so the line is always asked about.
  */
 function candidatesIn(stderr) {
 	const candidates = new Map();
+	const unreadable = [];
 	for (const line of stderr.split('\n')) {
 		const noted =
 			/^[\s>*_`#+-]*(?:\d+[.)][\s*_`]*)?CANDIDATE[\s*_`]+(C\d+)[\s*_`]*:[\s*_`]*(.*[^\s*_`])/iu.exec(
 				line,
 			);
-		if (!noted) continue;
+		if (!noted) {
+			const started = /^[\s>*_`#+|-]*(?:\d+[.)][\s*_`]*)?(CANDIDATE\b[\s*_`]*(C\d+)?.*)/u.exec(
+				line,
+			);
+			if (started) unreadable.push({ text: oneLine(started[1]), id: started[2] });
+			continue;
+		}
 		const [, id, text] = noted;
 		const key = id.toUpperCase();
 		candidates.set(key, new Set([...(candidates.get(key) ?? []), text]));
+	}
+	// One that names a candidate already noted only talks about it.
+	for (const [index, { text }] of unreadable.filter(({ id }) => !candidates.has(id)).entries()) {
+		candidates.set(`NOTE-${String(index + 1)}`, new Set([text]));
 	}
 	return candidates;
 }
 
 /**
- * What each finding of a reply says and where, or null when the reply, which may be invalid, does
- * not let every one of them be told.
+ * The title of each finding of a reply, and a note of what it says and where, or null when the
+ * reply, which may be invalid, does not let every one of them be told.
  */
 function findingsIn(reply) {
 	const findings = reply?.findings;
 	if (!Array.isArray(findings) || findings.some(finding => typeof finding?.title !== 'string'))
 		return null;
-	return findings.map(({ severity, title, location }) =>
-		[severity, location?.path, title].filter(part => typeof part === 'string').join(', '),
-	);
+	return findings.map(({ severity, title, location }) => ({
+		title,
+		note: [severity, location?.path, title].filter(part => typeof part === 'string').join(', '),
+	}));
 }
+
+/** The titles a reply that is not valid JSON gives its findings, the only objects with a title. */
+const titlesIn = reply =>
+	[...reply.matchAll(/"title"\s*:\s*"((?:[^"\\]|\\.)*)"/gu)].map(([, text]) => {
+		let title = text;
+		try {
+			title = JSON.parse(`"${text}"`);
+		} catch {
+			// Kept as it is written.
+		}
+		return { title, note: title };
+	});
+
+/** The findings of a turn, as far as its reply lets them be told. */
+const findingsOf = ({ findings, reply }) => findings ?? titlesIn(reply);
 
 /**
  * The candidates a reply, which may be invalid, says it could not settle: each entry that is not
@@ -196,6 +228,7 @@ function unresolvedIn(reply) {
 		.filter(entry => !['confirmed', 'duplicate', 'rejected'].includes(entry?.disposition))
 		.map(entry => ({
 			id: oneLine(entry?.candidate_id ?? 'no ID'),
+			disposition: entry?.disposition,
 			reason: oneLine(entry?.reason ?? 'no reason given'),
 		}));
 }
@@ -228,55 +261,37 @@ function interpret(turn) {
 	const opened = envelope.value.filesRead ?? [];
 	for (const path of opened) filesRead.add(path);
 	compactions += envelope.value.compactions ?? 0;
-	// Without a compaction the reviewer still had its instructions and its own notes in view when it
-	// replied. One replaces them with a summary.
+	// A compaction replaces the instructions of the reviewer with a summary.
 	const compacted = envelope.value.compactions > 0;
-	const candidates = compacted ? candidatesIn(turn.stderr) : new Map();
-	if (compacted) {
-		console.log(
-			`The reviewer's context was compacted; ${String(candidates.size)} candidates it wrote down were recognised.`,
-		);
-	}
+	const candidates = candidatesIn(turn.stderr);
+	console.log(
+		`The reviewer wrote down ${String(candidates.size)} candidates` +
+			`${compacted ? ', and its context was compacted' : ''}.`,
+	);
 
 	const body = extractObject(envelope.value.response);
+	const replied = {
+		reply: envelope.value.response,
+		body: body.value,
+		candidates,
+		compacted,
+		findings: findingsIn(body.value),
+		unresolved: unresolvedIn(body.value),
+		opened,
+	};
 	if (body.value === null) {
-		return {
-			errors: [`The reviewer did not return JSON: ${body.error}`],
-			candidates,
-			compacted,
-			opened,
-			reply: envelope.value.response,
-		};
+		return { ...replied, errors: [`The reviewer did not return JSON: ${body.error}`] };
 	}
-	const findings = findingsIn(body.value);
-	const unresolved = unresolvedIn(body.value);
-
 	const validation = validateResult(body.value, expected);
 	return validation.valid
-		? {
-				result: validation.result,
-				reply: envelope.value.response,
-				candidates,
-				compacted,
-				findings,
-				unresolved,
-				opened,
-			}
-		: {
-				errors: validation.errors,
-				reply: envelope.value.response,
-				candidates,
-				compacted,
-				findings,
-				unresolved,
-				opened,
-			};
+		? { ...replied, result: validation.result }
+		: { ...replied, errors: validation.errors };
 }
 
 const repairPrompt = (
 	reply,
 	errors,
-) => `Your previous reply was rejected because it did not satisfy the version 2
+) => `Your previous reply was rejected because it did not satisfy the version ${String(contractVersion)}
 mikode-review result contract. Return the same review as a valid result object.
 
 Do not review anything again, do not change a severity, an origin, a relevance, a blocking
@@ -295,10 +310,14 @@ Reasons it was rejected:
 ${errors.map(error => `- ${error}`).join('\n')}`;
 
 const promptPath = join(workDirectory, 'prompt.txt');
-const buildReport = JSON.parse(readFileSync(join(workDirectory, 'build-report.json'), 'utf8'));
 
-const decidedIn = result =>
-	new Set((result?.verification ?? []).map(({ candidate_id }) => candidate_id));
+/** The IDs of the candidates a reply, which may be invalid, has an entry for. */
+const decidedIn = reply =>
+	new Set(
+		(Array.isArray(reply?.verification) ? reply.verification : []).map(entry =>
+			oneLine(entry?.candidate_id).toUpperCase(),
+		),
+	);
 
 /** What the turns behind the result opened. What a rejected turn read is in no result. */
 const covered = new Set();
@@ -306,16 +325,25 @@ const cover = ({ opened = [] }) => {
 	for (const path of opened) covered.add(path);
 };
 
-/** The parts, of the diff and of the large trusted documents, the result does not cover. */
-const unreadParts = () => buildReport.parts.filter(({ name }) => !covered.has(name));
+/**
+ * The parts a reply does not cover. One of a document is needed when the guide always asks for it
+ * or when the reply says the change needs it, and left out when it is not.
+ */
+function unreadParts(reply) {
+	const uses = Array.isArray(reply?.documents) ? reply.documents : [];
+	const needed = new Set(uses.filter(use => use?.needed === true).map(({ ref }) => ref));
+	return buildReport.parts
+		.filter(({ name }) => !covered.has(name))
+		.map(part => ({ ...part, required: part.required || needed.has(part.document) }))
+		.filter(({ required, document }) => required || document === undefined);
+}
 
 /**
- * The candidates a compacted turn may have forgotten: those it wrote down and `result` gives no
- * disposition, or all of them when it reached no result. An ID used for two candidates counts as
- * well, because the one left out cannot be told apart.
+ * The candidates a turn wrote down that its reply gives no entry. An ID used for two candidates
+ * counts as well, because the one left out cannot be told apart.
  */
-function forgottenCandidates(result, candidates) {
-	const decided = decidedIn(result);
+function forgottenCandidates(reply, candidates) {
+	const decided = decidedIn(reply);
 	return [...candidates]
 		.filter(([id, notes]) => !decided.has(id) || notes.size > 1)
 		.flatMap(([id, notes]) => [...notes].map(note => ({ id, note: `${id}: ${note}` })));
@@ -325,17 +353,38 @@ function forgottenCandidates(result, candidates) {
  * What a first pass leaves for a second one to decide: what it forgot, and what it says it could
  * not settle, with where it was when the pass wrote that down.
  */
-function undecidedCandidates({ result, candidates, unresolved }) {
-	const forgotten = forgottenCandidates(result, candidates);
+function undecidedCandidates({ body, candidates, unresolved }) {
+	const forgotten = forgottenCandidates(body, candidates);
 	const listed = new Set(forgotten.map(({ id }) => id));
 	return [
 		...forgotten,
 		...(unresolved ?? [])
-			.filter(({ id }) => !listed.has(id))
+			.filter(({ id }) => !listed.has(id.toUpperCase()))
 			.map(({ id, reason }) => ({
 				id,
-				note: `${[id, ...(candidates.get(id) ?? [])].join(': ')} (left unresolved: ${reason})`,
+				note: `${[id, ...(candidates.get(id.toUpperCase()) ?? [])].join(': ')} (left unresolved: ${reason})`,
 			})),
+	];
+}
+
+/**
+ * What a repaired reply lost of the one it corrects. A repair only changes the structure, so each
+ * candidate and each finding has to be there still, and what was unresolved has to stay so.
+ */
+function lostInRepair(first, repaired) {
+	const plain = title => oneLine(title).toLowerCase();
+	const kept = new Set(repaired.findings.map(({ title }) => plain(title)));
+	const open = new Set(repaired.unresolved.map(({ id }) => id));
+	return [
+		...forgottenCandidates(repaired.body, first.candidates),
+		...findingsOf(first).filter(({ title }) => !kept.has(plain(title))),
+		// One without a title cannot be told by it, so the count says that one is gone.
+		...(first.findings === null && first.body?.findings?.length > repaired.findings.length
+			? [{ note: 'A finding of the first reply that had no title' }]
+			: []),
+		...(first.unresolved ?? [])
+			.filter(({ id, disposition }) => disposition === 'unresolved' && !open.has(id))
+			.map(({ id, reason }) => ({ note: `${id} (left unresolved: ${reason})` })),
 	];
 }
 
@@ -413,7 +462,9 @@ let summarized = false;
 
 const bounded = reasons => reasons.slice(0, 20).map(reason => oneLine(reason).slice(0, 300));
 
-if (!process.env.CLAUDE_CODE_OAUTH_TOKEN) {
+if (buildReport.stop) {
+	errors = buildReport.stop;
+} else if (!process.env.CLAUDE_CODE_OAUTH_TOKEN) {
 	errors = [
 		'The provider credential is unavailable. Check the CLAUDE_CODE_OAUTH_TOKEN secret in the ai-review environment of the calling repository.',
 	];
@@ -422,23 +473,27 @@ if (!process.env.CLAUDE_CODE_OAUTH_TOKEN) {
 	let attempt = interpret(await runTurn(promptPath, timeoutMs));
 	cover(attempt);
 	const replied = typeof attempt.reply === 'string' && attempt.reply.trim() !== '';
-	const unreadNow = () => unreadParts().filter(({ required }) => required);
+	const unreadNow = () => unreadParts(attempt.body).filter(({ required }) => required);
 	let unread = unreadNow();
 	summarized = attempt.compacted === true;
 
 	// One more turn, and only for a reply that already exists: a malformed envelope is a failed
 	// run, and asking again would spend the provider twice on the same failure. A compacted turn
-	// always gets one, because its result was given without its instructions in full.
-	const again = summarized || unread.length > 0;
+	// always gets one, because its result was given without its instructions in full, and so does one
+	// that says nothing of a candidate it wrote down. A repair cannot: it only has the reply.
+	const again =
+		replied &&
+		(summarized ||
+			unread.length > 0 ||
+			forgottenCandidates(attempt.body, attempt.candidates).length > 0);
 	// The second result replaces the first, so it has to answer for what the first left undecided.
 	// Without a second pass nothing is lost: an unresolved candidate already makes it incomplete.
-	lost =
-		replied && again
-			? numbered(
-					'LOST',
-					undecidedCandidates(attempt).map(({ note }) => note),
-				)
-			: [];
+	lost = again
+		? numbered(
+				'LOST',
+				undecidedCandidates(attempt).map(({ note }) => note),
+			)
+		: [];
 	// What it found in the parts it opened cannot be told from a reply that does not say it, so the
 	// second pass reads them again.
 	if (again && (!attempt.findings || !attempt.unresolved)) {
@@ -446,7 +501,7 @@ if (!process.env.CLAUDE_CODE_OAUTH_TOKEN) {
 		unread = unreadNow();
 	}
 	// A second pass replaces the first result, so it has to say what became of each finding of it.
-	const found = numbered('FOUND', again ? (attempt.findings ?? []) : []);
+	const found = numbered('FOUND', again ? findingsOf(attempt).map(({ note }) => note) : []);
 	if (replied && (!attempt.result || again)) {
 		attempts = 2;
 		// Kept even when the second turn succeeds: they show which part of the contract a first reply
@@ -476,12 +531,14 @@ if (!process.env.CLAUDE_CODE_OAUTH_TOKEN) {
 		const remainingMs = Math.max(0, totalMs - (Date.now() - startedAt));
 		const second = interpret(await runTurn(secondPath, remainingMs));
 		if (second.result) {
-			// It answers for the candidates and findings it was given, and for its own if it was compacted too.
+			// It answers for the candidates and findings it was given, and for its own.
 			const decided = decidedIn(second.result);
-			lost = [
-				...[...lost, ...found].filter(({ id }) => !decided.has(id)),
-				...forgottenCandidates(second.result, second.candidates),
-			];
+			lost = again
+				? [
+						...[...lost, ...found].filter(({ id }) => !decided.has(id)),
+						...forgottenCandidates(second.result, second.candidates),
+					]
+				: lostInRepair(attempt, second);
 			summarized = second.compacted;
 			cover(second);
 			attempt = second;
@@ -513,7 +570,7 @@ if (!process.env.CLAUDE_CODE_OAUTH_TOKEN) {
 
 // What the review did not cover, from what the agent opened. The publisher derives the outcome
 // from it again.
-const unread = unreadParts();
+const unread = unreadParts(result);
 const pathsOf = parts => [...new Set(parts.flatMap(({ paths }) => paths))];
 // A list the pull request can make as long as it likes is cut, and its length kept. It travels in
 // the report, so its size is bounded and not only its length.
@@ -552,6 +609,7 @@ const report = {
 	usage,
 	coverage,
 	earlier,
+	documents,
 	result,
 };
 
@@ -586,8 +644,8 @@ for (const entry of usage) {
 	);
 }
 console.log(
-	`Files read: ${String(filesRead.size)}. Parts unread: ${String(unread.length)} of ` +
-		`${String(buildReport.parts.length)}. Compactions: ${String(compactions)}.`,
+	`Files read: ${String(filesRead.size)}. Parts left unread: ${String(unread.length)}. ` +
+		`Compactions: ${String(compactions)}.`,
 );
 // Whole here, because the report only has room for the start of it. A path is quoted, so one the
 // pull request chose cannot start a line of its own.

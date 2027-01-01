@@ -1,5 +1,5 @@
 /**
- * Version 2 of the `mikode-review` result contract, as published at the pinned skills
+ * Version 3 of the `mikode-review` result contract, as published at the pinned skills
  * revision recorded in the workflow.
  *
  * The reviewer is asked to validate its own output, and a self-check is not proof of
@@ -7,6 +7,8 @@
  * the publication job use this module, which keeps a result that reaches a pull request
  * from being trusted on a weaker check than the one that decided to accept it.
  */
+
+export const contractVersion = 3;
 
 export const perspectiveKeys = [
 	'intent_scope',
@@ -20,6 +22,7 @@ export const outcomes = ['clean', 'suggestions', 'concerns', 'blocked', 'incompl
 
 const resultKeys = [
 	'context',
+	'documents',
 	'findings',
 	'follow_up',
 	'limitations',
@@ -85,6 +88,11 @@ export const shapeExamples = {
 		status: 'present',
 		finding_id: 'F1',
 		reason: 'What still causes the defect.',
+	},
+	document: {
+		ref: 'docs/decisions.md',
+		needed: true,
+		reason: 'What in the change meets the condition of the guide, or why nothing does.',
 	},
 	limitation: {
 		reason: 'What could not be reviewed.',
@@ -390,6 +398,39 @@ function checkRechecks(collect, result, findingIds, earlier) {
 	}
 }
 
+/**
+ * Every document of the review guide gets exactly one entry, and one the guide always asks for is
+ * always needed. Whether a needed one was read is for the caller to check.
+ */
+function checkDocuments(collect, result, supplied) {
+	if (!collect.check(Array.isArray(result.documents), 'Documents must be an array.')) return;
+
+	const always = new Map(supplied.map(document => [document.ref, document.always]));
+	const answered = new Set();
+
+	result.documents.forEach((document, index) => {
+		const where = `Document ${index + 1}`;
+		if (!checkFields(collect, document, ['ref', 'needed', 'reason'], where)) {
+			if (isObject(document) && always.has(document.ref)) answered.add(document.ref);
+			return;
+		}
+		if (collect.check(always.has(document.ref), `${where} is not one the review guide lists.`)) {
+			collect.check(!answered.has(document.ref), `${where} repeats ${document.ref}.`);
+			answered.add(document.ref);
+		}
+		collect.check(typeof document.needed === 'boolean', `${where} does not say if it was needed.`);
+		collect.check(
+			document.needed !== false || !always.get(document.ref),
+			`${where} is always read, so it must be needed.`,
+		);
+		collect.check(isNonEmptyString(document.reason), `${where} has no reason.`);
+	});
+
+	for (const ref of always.keys()) {
+		collect.check(answered.has(ref), `The result does not say if ${ref} was needed.`);
+	}
+}
+
 function checkQuestionsAndLimitations(collect, result) {
 	const limited = new Set();
 
@@ -451,8 +492,9 @@ function checkQuestionsAndLimitations(collect, result) {
  * contract derives. Anything this rejects is an incomplete execution, never a clean review.
  *
  * @param {unknown} value the parsed result returned by the reviewer.
- * @param {{ repository: string, base: string, head: string, earlier?: { key: string, severity: string | null }[] }} expected
- *   the reviewed change and the earlier findings supplied to the reviewer.
+ * @param {{ repository: string, base: string, head: string, earlier?: { key: string, severity: string | null }[], documents?: { ref: string, always: boolean }[] }} expected
+ *   the reviewed change, and the earlier findings and the documents of the guide supplied to the
+ *   reviewer.
  * @returns {{ valid: boolean, errors: string[], outcome: string, result: unknown }}
  */
 export function validateResult(value, expected) {
@@ -462,7 +504,10 @@ export function validateResult(value, expected) {
 		return { valid: false, errors: collect.errors, outcome: 'incomplete', result: null };
 	}
 
-	collect.check(value.version === 2, 'The result version must be 2.');
+	collect.check(
+		value.version === contractVersion,
+		`The result version must be ${String(contractVersion)}.`,
+	);
 	collect.check(outcomes.includes(value.outcome), 'The reported outcome is invalid.');
 
 	if (collect.check(isObject(value.scope), 'The result has no scope.')) {
@@ -480,6 +525,7 @@ export function validateResult(value, expected) {
 
 	checkVerification(collect, value, findingIds);
 	checkRechecks(collect, value, findingIds, expected.earlier ?? []);
+	checkDocuments(collect, value, expected.documents ?? []);
 	checkQuestionsAndLimitations(collect, value);
 
 	if (collect.check(Array.isArray(value.context), 'Context must be an array.')) {

@@ -276,3 +276,48 @@ how much one read returns, and that messages reach stderr. The integration suite
 the pinned release. A review in the harness starts near
 300,000 tokens, because its decision log is read whole, so one that explores much is compacted and
 takes a second pass. The first real review runs after the pins move, because this repository's own caller uses the revision this change replaces.
+
+## The repository says what its reviewer reads
+
+**Context.** The [folder](#the-reviewer-reads-a-folder-instead-of-receiving-one-prompt) came with a
+fixed list: the architecture, the decisions and the README were read whole in every review of every
+repository. In the harness that is 455,725 bytes of decisions for a change that departs from none,
+and a document outside the list was never mentioned. The runner also checked what became of each
+candidate only when the context had been compacted, and nothing compared a repaired reply with the
+one it replaced. [Issue #45](https://github.com/Mikode13/.github/issues/45) has both, and
+[ADR 0022](https://github.com/Mikode13/engineering/blob/main/adr/0022-give-each-repository-a-review-guide.md)
+gives every repository a `REVIEW.md`.
+
+**Decision.** The reviewer follows the `REVIEW.md` of the default branch, and the fixed list is gone.
+
+- **The result says which documents were needed, in a field of its own.** Version 3 of the review
+  contract has `documents`. The runner checks that every part of each needed one was opened, as it
+  does with the diff.
+- **A condition is free text, and only `Always` has a meaning for the runner.** `docs/architecture.md`
+  is always read whatever the guide says, as the documentation standard requires.
+- **A guide that is missing or cannot be followed stops the review before the provider is called.**
+  Its result could not count, so it would only spend. There is no mode that warns: a repository
+  adopts this when it moves its pins, in a pull request that also adds the guide.
+- **Every candidate written down is accounted for in every review.** The record stays in the runner
+  and is published at the end, with the result.
+- **A repair is compared with what it repairs.** It has only the reply to work from, so it may not
+  lose a candidate or a finding, nor settle what was unresolved.
+- **The shared prompt describes no repository.** It said that known defects in `src/` were deliberate
+  teaching material. A repository where that is true says it in its guide.
+
+**Alternatives considered.**
+
+- Naming the needed documents in `context`, which already exists in the contract. It would have
+  changed nothing in the skill, but that field is prose for a reader, and a missing entry could not
+  be told from a document that was not needed.
+- Following a guide with errors as far as possible. A row with a wrong path would then drop a
+  document from every review, and nobody would notice.
+- Publishing each finding as it is found. It needs write access in the job that reads what the pull
+  request controls, and a run that stops halfway would leave comments nobody had checked.
+
+**Consequences.** A review pays only for the documents its change needs. The reviewer can still judge
+a document unnecessary and be wrong, and only its reason shows it. A review that forgets a candidate
+now costs a second pass, where it used to end: how often that happens has to be watched in the first
+real reviews. A repository cannot move its pins without a complete guide, and one that later breaks
+its guide gets no review until it is corrected. Moving the pins of this repository adds its own
+`REVIEW.md`.

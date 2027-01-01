@@ -26,7 +26,7 @@ const finding = (id, overrides = {}) => ({
 
 function resultWith(findings, fields = {}) {
 	return {
-		version: 2,
+		version: 3,
 		scope: { repository, base, head, paths: ['src/changed.js'] },
 		outcome: 'clean',
 		perspectives: Object.fromEntries(
@@ -50,6 +50,7 @@ function resultWith(findings, fields = {}) {
 			checked_sources: [],
 		})),
 		rechecks: [],
+		documents: [],
 		limitations: [],
 		questions: [],
 		context: [],
@@ -58,10 +59,10 @@ function resultWith(findings, fields = {}) {
 	};
 }
 
-/** Validates `result` with its derived outcome, against `earlier` findings. */
-function errorsOf(result, earlier = []) {
+/** Validates `result` with its derived outcome, against `earlier` findings and the `documents` of a guide. */
+function errorsOf(result, earlier = [], documents = []) {
 	const withOutcome = { ...result, outcome: deriveOutcome(result) };
-	return validateResult(withOutcome, { repository, base, head, earlier }).errors;
+	return validateResult(withOutcome, { repository, base, head, earlier, documents }).errors;
 }
 
 const preExisting = { origin: 'pre_existing', relevance: 'incidental' };
@@ -228,7 +229,8 @@ test('a result that has too few fields hears about every one it lacks', () => {
 });
 
 test('the shape examples shown to the reviewer form a valid result', () => {
-	const { perspective, finding, verification, recheck, limitation, question } = shapeExamples;
+	const { perspective, finding, verification, recheck, document, limitation, question } =
+		shapeExamples;
 	const limited = limitation.perspectives[0];
 	const result = resultWith([finding], {
 		perspectives: Object.fromEntries(
@@ -239,11 +241,48 @@ test('the shape examples shown to the reviewer form a valid result', () => {
 		),
 		verification: [verification],
 		rechecks: [recheck],
+		documents: [document],
 		limitations: [limitation],
 		questions: [question],
 		context: finding.evidence,
 		follow_up: ['F1: A follow-up item.'],
 	});
 
-	assert.deepEqual(errorsOf(result, [{ key: recheck.key, severity: 'SHOULD FIX' }]), []);
+	assert.deepEqual(
+		errorsOf(
+			result,
+			[{ key: recheck.key, severity: 'SHOULD FIX' }],
+			[{ ref: document.ref, always: false }],
+		),
+		[],
+	);
+});
+
+test('every document of the review guide has one entry, and one always read is needed', () => {
+	const supplied = [
+		{ ref: 'docs/architecture.md', always: true },
+		{ ref: 'docs/decisions.md', always: false },
+	];
+	const use = (ref, needed = true) => ({ ref, needed, reason: 'A reason.' });
+	const errors = documents => errorsOf(resultWith([], { documents }), [], supplied);
+	const [architecture, decisions] = supplied.map(({ ref }) => use(ref));
+
+	assert.deepEqual(errors([architecture, decisions]), []);
+	assert.deepEqual(errors([architecture, use('docs/decisions.md', false)]), []);
+	for (const [documents, error] of [
+		[[architecture], 'The result does not say if docs/decisions.md was needed.'],
+		[
+			[use('docs/architecture.md', false), decisions],
+			'Document 1 is always read, so it must be needed.',
+		],
+		[[architecture, decisions, decisions], 'Document 3 repeats docs/decisions.md.'],
+		[
+			[architecture, decisions, use('docs/other.md')],
+			'Document 3 is not one the review guide lists.',
+		],
+		[[architecture, { ...decisions, reason: ' ' }], 'Document 2 has no reason.'],
+		[[architecture, { ...decisions, needed: 'yes' }], 'Document 2 does not say if it was needed.'],
+	]) {
+		assert.deepEqual(errors(documents), [error]);
+	}
 });

@@ -61,7 +61,7 @@ const incidental = { origin: 'pre_existing', relevance: 'incidental' };
 /** A valid result with `findings` and `fields`, whose outcome the contract derives. */
 function resultWith(findings, fields = {}) {
 	const result = {
-		version: 2,
+		version: 3,
 		scope: { repository, base, head, paths: ['src/changed.js'] },
 		outcome: 'clean',
 		perspectives: Object.fromEntries(
@@ -85,6 +85,7 @@ function resultWith(findings, fields = {}) {
 			checked_sources: [],
 		})),
 		rechecks: [],
+		documents: [],
 		limitations: [],
 		questions: [],
 		context: [],
@@ -181,7 +182,11 @@ const covered = {
  */
 function publish(result, { earlier = [], report = {}, threads, comments, env } = {}) {
 	if (report.valid !== false) {
-		assert.deepEqual(validateResult(result, { repository, base, head, earlier }).errors, []);
+		const { documents } = report;
+		assert.deepEqual(
+			validateResult(result, { repository, base, head, earlier, documents }).errors,
+			[],
+		);
 	}
 	const execution = run(publisher, {
 		threads,
@@ -772,7 +777,7 @@ test('a review that left part of the diff unread is incomplete, and says which f
 	assert.match(section, /from a summary of its instructions/u);
 	assert.match(
 		section,
-		/not decided in the last: C2: src\/a\.js:9, a race\n- 3 such notes in all/u,
+		/missing from its result without a reason: C2: src\/a\.js:9, a race\n- 3 such notes in all/u,
 	);
 });
 
@@ -798,4 +803,23 @@ test('the job summary records what the reviewer read and whether its context was
 	assert.doesNotMatch(summary.body.body, /Not covered by this review/u);
 	assert.match(jobSummary, /Files opened: 2: `changes\/001\.diff`, `head\/src\/a\.js`\./u);
 	assert.match(jobSummary, /Times its context was compacted: 1\./u);
+});
+
+test('the documents of the guide are revalidated, and the job summary says which were needed', () => {
+	const result = resultWith([], {
+		documents: [{ ref: 'docs/decisions.md', needed: true, reason: 'It adds a choice.' }],
+	});
+	const documents = [{ ref: 'docs/decisions.md', always: false }];
+
+	const { status, jobSummary } = publish(result, { report: { documents } });
+	assert.equal(status, 0);
+	assert.match(jobSummary, /- `docs\/decisions\.md` needed: It adds a choice\./u);
+
+	// The run that analysed it said that it was valid, and the publisher does not take its word.
+	const unanswered = publish(result, { report: { documents, result: resultWith([]) } });
+	assert.equal(unanswered.status, 1);
+	assert.match(
+		unanswered.summary.body.body,
+		/On revalidation: The result does not say if docs\/decisions\.md was needed\./u,
+	);
 });
