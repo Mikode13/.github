@@ -62,8 +62,14 @@ const write = (file: string, content: string) => {
 	writeFileSync(file, content);
 };
 
-/** A pull request that changes what `change` writes in a checkout, laid out as the analysis job does. */
-async function pullRequest(change: (checkout: string) => void): Promise<Workspace> {
+/**
+ * A pull request that changes what `change` writes in a checkout, laid out as the analysis job does.
+ * The review guide lists `documents`, by path, and the model says that the change needs them all.
+ */
+async function pullRequest(
+	change: (checkout: string) => void,
+	documents: Record<string, string> = {},
+): Promise<Workspace> {
 	const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'ai-review-reading-')));
 	const at = (...parts: string[]) => path.join(root, ...parts);
 	for (const directory of ['evidence', 'home', 'policy', 'review/trusted', 'work'])
@@ -94,6 +100,16 @@ async function pullRequest(change: (checkout: string) => void): Promise<Workspac
 		at('evidence/pull-request.json'),
 		'{"html_url":"https://example.invalid/1","body":"Goal."}',
 	);
+	write(
+		at('review/trusted/REVIEW.md'),
+		[
+			'| Document | Read it when |\n| --- | --- |',
+			...Object.keys(documents).map(name => `| \`${name}\` | The change adds a choice |`),
+			'',
+		].join('\n'),
+	);
+	for (const [name, content] of Object.entries(documents))
+		write(at('review/trusted', name), content);
 	write(at('skill/skills/mikode-review/SKILL.md'), 'Review.\n');
 	write(at('skill/skills/mikode-review/references/contract.md'), 'Contract.\n');
 
@@ -105,7 +121,7 @@ async function pullRequest(change: (checkout: string) => void): Promise<Workspac
 		finding_ids: [],
 	};
 	const reply = JSON.stringify({
-		version: 2,
+		version: 3,
 		scope: { repository, base, head, paths: ['.'] },
 		outcome: 'clean',
 		perspectives: {
@@ -118,6 +134,7 @@ async function pullRequest(change: (checkout: string) => void): Promise<Workspac
 		findings: [],
 		verification: [],
 		rechecks: [],
+		documents: Object.keys(documents).map(ref => ({ ref, needed: true, reason: 'Needed.' })),
 		limitations: [],
 		questions: [],
 		context: [],
@@ -222,6 +239,41 @@ describe('the reviewer reading a pull request', () => {
 			expect(sent[index]).toContain(lines.split('\n').at(-1));
 			expect(sent[index]?.split('\n').length).toBeGreaterThanOrEqual(lines.split('\n').length);
 		}
+	});
+
+	it('reads whole a document of the guide the change needed, over two passes if it has to', async () => {
+		const decisions = Array.from(
+			{ length: 900 },
+			(_, line) => `Decision ${String(line)} keeps the lock until the write has ended.\n`,
+		).join('');
+		const workspace = await pullRequest(
+			checkout => {
+				write(path.join(checkout, 'src/a.ts'), 'export const a = 1;\n');
+			},
+			{ 'docs/decisions.md': decisions, 'docs/learnings.md': '# Learnings\n' },
+		);
+		const parts = await workspace.build();
+		expect(parts).toEqual([
+			'documents/001.md',
+			'documents/002.md',
+			'documents/003.md',
+			'trusted/docs/learnings.md',
+		]);
+		const reads = parts.map(name => ({
+			name: 'Read',
+			input: { file_path: path.join(workspace.root, 'review', name) },
+		}));
+
+		const report = await workspace.review([
+			{ calls: reads.slice(0, 2) },
+			{ calls: [] },
+			{ calls: reads.slice(2) },
+		]);
+
+		expect(report).toMatchObject({ outcome: 'clean', attempts: 2 });
+		expect(report.coverage.filesRead.first).toEqual(parts);
+		for (const line of [0, 450, 899])
+			expect(api?.sent()).toContain(`Decision ${String(line)} keeps`);
 	});
 
 	it('keeps a candidate its context lost when it was compacted', async () => {

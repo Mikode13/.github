@@ -399,6 +399,11 @@ move them to the three actions when adopting this revision. A reusable workflow'
 secret was empty in the `slop-lab` canary even though the repository environment had the
 token, so do not promote the old caller pattern to another repository.
 
+The caller repository needs a complete `REVIEW.md` at its root, from the
+[template](https://github.com/Mikode13/engineering/blob/main/templates/REVIEW.template.md). Without
+one every review is `incomplete`. Add it in the pull request that adds the caller or moves its pins
+to this revision; [the review guide](docs/ai-review.md#the-review-guide) says how it is read.
+
 The [AI review behaviour](docs/ai-review.md) document describes what a reviewed pull request
 sees: outcomes, findings, rechecks, and the evidence the reviewer receives.
 

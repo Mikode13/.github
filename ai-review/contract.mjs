@@ -1,5 +1,5 @@
 /**
- * Version 2 of the `mikode-review` result contract, as published at the pinned skills
+ * Version 3 of the `mikode-review` result contract, as published at the pinned skills
  * revision recorded in the workflow.
  *
  * The reviewer is asked to validate its own output, and a self-check is not proof of
@@ -7,6 +7,8 @@
  * the publication job use this module, which keeps a result that reaches a pull request
  * from being trusted on a weaker check than the one that decided to accept it.
  */
+
+export const contractVersion = 3;
 
 export const perspectiveKeys = [
 	'intent_scope',
@@ -20,6 +22,7 @@ export const outcomes = ['clean', 'suggestions', 'concerns', 'blocked', 'incompl
 
 const resultKeys = [
 	'context',
+	'documents',
 	'findings',
 	'follow_up',
 	'limitations',
@@ -36,6 +39,7 @@ export const severities = ['BLOCKER', 'SHOULD FIX', 'SUGGESTION'];
 const origins = ['introduced', 'pre_existing', 'unknown'];
 const relevances = ['change', 'incidental'];
 const recheckStatuses = ['present', 'fixed', 'undetermined'];
+const fixedBy = ['content', 'statement'];
 const depths = ['baseline', 'deep'];
 const coverages = ['complete', 'incomplete', 'not_applicable'];
 const dispositions = ['confirmed', 'duplicate', 'rejected', 'unresolved'];
@@ -84,7 +88,13 @@ export const shapeExamples = {
 		key: 'the key of the earlier finding',
 		status: 'present',
 		finding_id: 'F1',
+		fixed_by: null,
 		reason: 'What still causes the defect.',
+	},
+	document: {
+		ref: 'docs/decisions.md',
+		needed: true,
+		reason: 'What in the change meets the condition of the guide, or why nothing does.',
 	},
 	limitation: {
 		reason: 'What could not be reviewed.',
@@ -337,7 +347,8 @@ function checkVerification(collect, result, findingIds) {
  * Every earlier finding the caller supplied gets exactly one recheck. A present one points at
  * the finding that describes it now. An undetermined one whose severity is `BLOCKER` or was
  * never classified needs a limitation, because a review that cannot tell whether blocking harm
- * is gone has not finished.
+ * is gone has not finished. A fixed one says what that rests on, the files or what somebody wrote
+ * outside them.
  */
 function checkRechecks(collect, result, findingIds, earlier) {
 	if (!collect.check(Array.isArray(result.rechecks), 'Rechecks must be an array.')) return;
@@ -347,7 +358,7 @@ function checkRechecks(collect, result, findingIds, earlier) {
 
 	result.rechecks.forEach((recheck, index) => {
 		const where = `Recheck ${index + 1}`;
-		const fields = ['key', 'status', 'finding_id', 'reason'];
+		const fields = ['key', 'status', 'finding_id', 'fixed_by', 'reason'];
 		if (!checkFields(collect, recheck, fields, where)) {
 			// The key alone still says which earlier finding this entry answers, so a malformed
 			// entry is reported once, not again as an earlier finding nobody rechecked.
@@ -375,6 +386,17 @@ function checkRechecks(collect, result, findingIds, earlier) {
 		} else {
 			collect.check(recheck.finding_id === null, `${where} must not point at a finding.`);
 		}
+		if (recheck.status === 'fixed') {
+			collect.check(
+				fixedBy.includes(recheck.fixed_by),
+				`${where} is fixed, so its fixed_by must be content or statement.`,
+			);
+		} else {
+			collect.check(
+				recheck.fixed_by === null,
+				`${where} is not fixed, so its fixed_by must be null.`,
+			);
+		}
 
 		const severity = supplied.get(recheck.key)?.severity;
 		collect.check(
@@ -387,6 +409,39 @@ function checkRechecks(collect, result, findingIds, earlier) {
 
 	for (const key of supplied.keys()) {
 		collect.check(answered.has(key), `The earlier finding ${key} was not rechecked.`);
+	}
+}
+
+/**
+ * Every document of the review guide gets exactly one entry, and one the guide always asks for is
+ * always needed. Whether a needed one was read is for the caller to check.
+ */
+function checkDocuments(collect, result, supplied) {
+	if (!collect.check(Array.isArray(result.documents), 'Documents must be an array.')) return;
+
+	const always = new Map(supplied.map(document => [document.ref, document.always]));
+	const answered = new Set();
+
+	result.documents.forEach((document, index) => {
+		const where = `Document ${index + 1}`;
+		if (!checkFields(collect, document, ['ref', 'needed', 'reason'], where)) {
+			if (isObject(document) && always.has(document.ref)) answered.add(document.ref);
+			return;
+		}
+		if (collect.check(always.has(document.ref), `${where} is not one the review guide lists.`)) {
+			collect.check(!answered.has(document.ref), `${where} repeats ${document.ref}.`);
+			answered.add(document.ref);
+		}
+		collect.check(typeof document.needed === 'boolean', `${where} does not say if it was needed.`);
+		collect.check(
+			document.needed !== false || !always.get(document.ref),
+			`${where} is always read, so it must be needed.`,
+		);
+		collect.check(isNonEmptyString(document.reason), `${where} has no reason.`);
+	});
+
+	for (const ref of always.keys()) {
+		collect.check(answered.has(ref), `The result does not say if ${ref} was needed.`);
 	}
 }
 
@@ -451,8 +506,9 @@ function checkQuestionsAndLimitations(collect, result) {
  * contract derives. Anything this rejects is an incomplete execution, never a clean review.
  *
  * @param {unknown} value the parsed result returned by the reviewer.
- * @param {{ repository: string, base: string, head: string, earlier?: { key: string, severity: string | null }[] }} expected
- *   the reviewed change and the earlier findings supplied to the reviewer.
+ * @param {{ repository: string, base: string, head: string, earlier?: { key: string, severity: string | null }[], documents?: { ref: string, always: boolean }[] }} expected
+ *   the reviewed change, and the earlier findings and the documents of the guide supplied to the
+ *   reviewer.
  * @returns {{ valid: boolean, errors: string[], outcome: string, result: unknown }}
  */
 export function validateResult(value, expected) {
@@ -462,7 +518,10 @@ export function validateResult(value, expected) {
 		return { valid: false, errors: collect.errors, outcome: 'incomplete', result: null };
 	}
 
-	collect.check(value.version === 2, 'The result version must be 2.');
+	collect.check(
+		value.version === contractVersion,
+		`The result version must be ${String(contractVersion)}.`,
+	);
 	collect.check(outcomes.includes(value.outcome), 'The reported outcome is invalid.');
 
 	if (collect.check(isObject(value.scope), 'The result has no scope.')) {
@@ -480,6 +539,7 @@ export function validateResult(value, expected) {
 
 	checkVerification(collect, value, findingIds);
 	checkRechecks(collect, value, findingIds, expected.earlier ?? []);
+	checkDocuments(collect, value, expected.documents ?? []);
 	checkQuestionsAndLimitations(collect, value);
 
 	if (collect.check(Array.isArray(value.context), 'Context must be an array.')) {

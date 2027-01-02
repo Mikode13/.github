@@ -34,8 +34,8 @@ that proves they work:
 Where logic can live is decided by the artifact, not by how much of it there is. A composite
 action runs from a checkout of this repository, so `ai-review/` keeps its behaviour in sibling
 ES modules — `build-prompt.mjs`, `change-diff.mjs`, `collect-earlier-findings.mjs`, `contract.mjs`,
-`publish-result.mjs`, `review-state.mjs`, `run-reviewer.mjs` — which lint, type-check and
-unit-test like any other source.
+`publish-result.mjs`, `review-guide.mjs`, `review-state.mjs`, `run-reviewer.mjs` — which lint,
+type-check and unit-test like any other source.
 
 A reusable workflow has no such checkout: the workspace holds the caller's repository, not this
 one. It can still reach its own files, and both toolchain steps do, by checking this repository
@@ -101,7 +101,10 @@ The public contracts are:
   `AI Review / required`.
 - **The review report object**. It is the seam between `analyze` and `publish`. Both validate its
   result independently against `ai-review/contract.mjs`, and both derive `incomplete` from its
-  `coverage`, which says what the reviewer left unread.
+  `coverage`, which says what the reviewer left unread or unanswered.
+- **The table of documents in a caller's `REVIEW.md`**, which `ai-review/review-guide.mjs` reads. Its
+  form is the one of the template in `Mikode13/engineering`; a change here that rejects a guide the
+  template allows stops every review of that repository.
 
 ## Important flows
 
@@ -111,15 +114,16 @@ legacy profile. Each enabled capability runs as its own job on the runtimes the 
 requires, and `required` aggregates them, failing when any applicable dependency failed, was
 cancelled or was unexpectedly skipped.
 
-**A review.** Every eligible review starts with `pending`, which marks the head commit
-pending. Only a successful write allows `analyze` to start. It waits for `CI / required` on
-the reviewed commit, collects the diff and the intent sources, writes the reviewed files, the
-trusted files and a large diff in one folder, and builds the prompt. The pinned reviewer can read
-that folder and nothing else. The runner validates its reply and checks what it opened against the
-parts of the diff. The report travels to
-`publish` as a job output; `publish` re-validates it, writes the comments and the summary, and
-reports the status explicitly against the reviewed commit. [`ai-review.md`](ai-review.md)
-covers the behaviour in full.
+**A review.** Every eligible review starts with `pending`, which marks the head commit pending.
+Only a successful write allows `analyze` to start. It waits for `CI / required` on the reviewed
+commit, collects the diff and the intent sources, writes the reviewed files, the trusted files
+and a large diff in one folder, and builds the prompt. The pinned reviewer can read that folder
+and nothing else. The runner validates its reply, checks what it opened against the parts of the
+diff and of the documents the change needed, and checks that no candidate it wrote down is
+missing. A caller without a usable `REVIEW.md` is stopped before the provider is called. The
+report travels to `publish` as a job output; `publish` re-validates it, writes the comments and
+the summary, and reports the status explicitly against the reviewed commit.
+[`ai-review.md`](ai-review.md) covers the behaviour in full.
 
 **This repository proving itself.** `validate-workflows.yml` calls `ci.yml` once per caller
 shape, each against a miniature real repository under `fixtures/`, and once more over this

@@ -419,7 +419,8 @@ const uncovered = coverage => [
 			]
 		: []),
 	...(coverage?.lostCandidates?.first ?? []).map(
-		note => `- Noted or found in the first pass, and not decided in the last: ${sanitize(note)}`,
+		note =>
+			`- Written down during the review, and missing from its result without a reason: ${sanitize(note)}`,
 	),
 	...(coverage?.lostCandidates?.total > coverage?.lostCandidates?.first.length
 		? [`- ${String(coverage.lostCandidates.total)} such notes in all; the rest do not fit here.`]
@@ -515,6 +516,14 @@ function renderOperatorNotes(report) {
 				: [],
 		),
 		...section(
+			'Documents of the review guide',
+			(result?.documents ?? []).map(
+				document =>
+					`- \`${sanitize(document.ref)}\` ${document.needed ? 'needed' : 'not needed'}: ` +
+					sanitize(document.reason),
+			),
+		),
+		...section(
 			'Perspectives',
 			result
 				? perspectiveKeys.map(
@@ -568,15 +577,17 @@ if (analyzeResult !== 'success') {
 }
 
 // The publisher never inherits the analysis job's verdict: it revalidates the result it is about
-// to act on, against the earlier findings the reviewer was asked to recheck, so a report claiming
+// to act on, against the earlier findings and the documents the reviewer had to answer for, so a report claiming
 // "clean" without a result that earns it cannot pass.
 const earlierFindings = Array.isArray(report.earlier) ? report.earlier : [];
+const guideDocuments = Array.isArray(report.documents) ? report.documents : [];
 if (report.valid) {
 	const revalidated = validateResult(report.result, {
 		repository,
 		base: baseSha,
 		head: headSha,
 		earlier: earlierFindings,
+		documents: guideDocuments,
 	});
 	// The gate follows the outcome revalidation derived, never the report's own outcome field.
 	report = revalidated.valid

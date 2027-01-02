@@ -37,8 +37,8 @@ runs:
             "REVIEWER_DIR=${ACTION_PATH}/.." \
             "SKILL_DIR=${RUNNER_TEMP}/skill"
           printf '%s\n' "HARNESS_PACKAGE=@mikode13/harness-cli@2.1.0"
-          printf '%s\n' "SKILL_REVISION=845dd2e60a550fb8f5f22c446f5e779b772f93dc"
-          printf '%s\n' "POLICY_REVISION=ae7a364c7ab83e9d155d1f6948c243e509caffb3"
+          printf '%s\n' "SKILL_REVISION=7ee3d20096a2ea5fd823fd75415ad5341eb179b7"
+          printf '%s\n' "POLICY_REVISION=e085835af644f79da8731635fe8241a57077107f"
           printf '%s\n' "REVIEW_MODEL=opus"
           printf '%s\n' "REVIEW_EFFORT=high"
           printf '%s\n' "REVIEW_TIMEOUT_SECONDS=1500" "REVIEW_TOTAL_SECONDS=2100"

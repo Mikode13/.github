@@ -11,18 +11,18 @@ the authority when this text and the implementation disagree.
 A reviewer that changes while it is measured proves nothing, so these are fixed in each
 revision of [the actions](../ai-review). A change is a reviewed pull request here:
 
-| Choice           | Value                                                                                                       |
-| ---------------- | ----------------------------------------------------------------------------------------------------------- |
-| Reviewer command | `@mikode13/harness-cli@2.1.0`, held to one folder with `--read-only`                                        |
-| Review skill     | `mikode-review` from `Mikode13/skills` at `845dd2e`, release 1.0.2                                          |
-| Provider         | Claude, on a MiKode-owned account, through `CLAUDE_CODE_OAUTH_TOKEN`                                        |
-| Model and effort | `opus` at `high` reasoning effort                                                                           |
-| Provider timeout | 25 minutes for the first turn and 35 for the whole review, enforced by the runner                           |
-| Repair attempts  | At most one more turn: a repair of the shape of the reply, or a second pass over what was left out          |
-| Evidence budget  | None for the prompt: a diff over 200,000 bytes and a trusted document over 131,072 are read from the folder |
-| Context limit    | 400,000 tokens, given to Claude Code as its auto-compact window. It compacts at about 367,000               |
-| Cost ceiling     | The EUR 30 per month the standard allows for the whole provider account                                     |
-| Policy           | The standards of `Mikode13/engineering` at the commit the workflow pins                                     |
+| Choice           | Value                                                                                                           |
+| ---------------- | --------------------------------------------------------------------------------------------------------------- |
+| Reviewer command | `@mikode13/harness-cli@2.1.0`, held to one folder with `--read-only`                                            |
+| Review skill     | `mikode-review` from `Mikode13/skills` at `7ee3d20`, release 2.0.0                                              |
+| Provider         | Claude, on a MiKode-owned account, through `CLAUDE_CODE_OAUTH_TOKEN`                                            |
+| Model and effort | `opus` at `high` reasoning effort                                                                               |
+| Provider timeout | 25 minutes for the first turn and 35 for the whole review, enforced by the runner                               |
+| Repair attempts  | At most one more turn: a repair of the shape of the reply, or a second pass over what was left out              |
+| Evidence budget  | None for the prompt: a diff over 200,000 bytes and a document always read over 131,072 are read from the folder |
+| Context limit    | 400,000 tokens, given to Claude Code as its auto-compact window. It compacts at about 367,000                   |
+| Cost ceiling     | The EUR 30 per month the standard allows for the whole provider account                                         |
+| Policy           | The standards of `Mikode13/engineering` at the commit the workflow pins                                         |
 
 Since [Mikode13/engineering#41](https://github.com/Mikode13/engineering/pull/41), the standard
 describes `harness-cli` and the merge rules the reviewer follows. ADR 0017 needed no change: it
@@ -78,8 +78,8 @@ The work is split across jobs that do not share credentials:
 data: nothing from it runs, and none of its configuration applies to the reviewer. The
 reviewer's progress output, which the pull request can influence, is printed with workflow
 commands switched off. The reviewer's own scripts come from the pinned commit of `Mikode13/.github`,
-and the repository instructions, the architecture document, and the decision
-log are read from the trusted revision, so a pull request cannot rewrite the reviewer that is
+and the repository instructions, the
+review guide and the documents it lists are read from the trusted revision, so a pull request cannot rewrite the reviewer that is
 about to judge it. The trusted revision is the commit of `main` the caller was read from,
 whatever branch the pull request targets, not the base commit recorded in the pull request,
 which can be older. The reviewed diff starts where the pull request diverges from its base: for
@@ -121,26 +121,56 @@ folder: it can read, list and search it, and nothing else.
 
 The prompt carries what every review needs: the pinned review skill and its contract, the three
 specialist skills it coordinates, `mikode-code-philosophy`, whose criteria the code specialist
-applies, the applicable standards, the trusted `AGENTS.md`, architecture, decisions and README,
-the pull request description, the closing issue, the findings to recheck, the list of changed
-files, and the diff when it is at most 200,000 bytes. MiKode policy reaches the reviewer as the
-Active standards, in place of `mikode-context`, which the review skill accepts. The skills'
-validation cases and the specialists' calibration examples are left out, because the skills
-reserve them for validating the skills rather than for ordinary reviews.
+applies, the applicable standards, the trusted `AGENTS.md`, the [review guide](#the-review-guide)
+and the documents it always asks for, the pull request description, the closing issue, the findings
+to recheck, the list of changed files, and the diff when it is at most 200,000 bytes. MiKode policy
+reaches the reviewer as the Active standards, in place of `mikode-context`, which the review skill
+accepts. The skills' validation cases and the specialists' calibration examples are left out,
+because the skills reserve them for validating the skills rather than for ordinary reviews.
 
 The folder holds what the reviewer opens as it needs it:
 
-| Folder       | Content                                                                                      |
-| ------------ | -------------------------------------------------------------------------------------------- |
-| `head/`      | Every file of the pull request at the reviewed commit, without `.git`                        |
-| `trusted/`   | Every file of the default branch                                                             |
-| `documents/` | The trusted architecture, decisions and README, in parts, each when it is over 131,072 bytes |
-| `changes/`   | The diff in parts, when it is over 200,000 bytes                                             |
+| Folder       | Content                                                               |
+| ------------ | --------------------------------------------------------------------- |
+| `head/`      | Every file of the pull request at the reviewed commit, without `.git` |
+| `trusted/`   | Every file of the default branch                                      |
+| `documents/` | The documents of the review guide too large to read at once, in parts |
+| `changes/`   | The diff in parts, when it is over 200,000 bytes                      |
 
 Nothing is left out for its size. The context grows turn by turn, and Claude Code compacts it
 when it comes close to the limit of 400,000 tokens. It could not do that with one large message, because
 compaction replaces earlier turns with a summary. The size of a changed file, or of all of them
 together, no longer ends a review.
+
+### The review guide
+
+Each repository owns a `REVIEW.md` at its root, as
+[ADR 0022](https://github.com/Mikode13/engineering/blob/main/adr/0022-give-each-repository-a-review-guide.md)
+decides and the
+[documentation standard](https://github.com/Mikode13/engineering/blob/main/standards/documentation.md#review-guide)
+defines. It says what to check first, which documents a review reads and when, and which choices are
+deliberate. The reviewer receives the whole file as it is on the default branch, so a pull request
+cannot change the guide it is reviewed with.
+
+One thing is also read from it by the scripts: the table whose first column is `Document` and whose
+last is `Read it when`. Each row names one file, in backticks or as a link.
+
+| Condition               | Where the document is                                                                                          |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Exactly `Always`        | In the prompt, or in parts in the folder when it is over 131,072 bytes                                         |
+| Anything else           | In the folder, with its condition in the prompt. The reviewer decides whether the change meets it and says why |
+| No row for the document | In `trusted/`, like any other file. Nothing asks for it                                                        |
+| `docs/architecture.md`  | Always read, whatever its row says                                                                             |
+
+The result has an entry for each document, `needed` or not, with the reason. They are in the job
+summary.
+
+**A review without a usable guide stops before it calls the provider,** and is `incomplete`. The
+summary says what is wrong: there is no `REVIEW.md`, it still has a placeholder of the template, it
+has no such table, or a row has no condition, repeats a document or names something that is not a
+file. A pull request that corrects it is stopped for the same reason, because the guide applies once
+it is merged. So the runner also reads the guide as the change leaves it. When that one could not be
+followed, it asks the reviewer to report it, before it stops the reviews that come after.
 
 ### What the agent cannot do
 
@@ -163,31 +193,46 @@ What is left is a wrong answer, which is why the result is validated twice and a
 A result can say that everything was covered when it was not, so the runner takes what the agent
 read from the calls it made, which `harness-cli` reports, and not from its answer.
 
-The architecture, the decisions and the README are read whole, not only where the change touches
-them. A diff over the inline limit, and each of those documents over its own, is written in parts of at most 24,000 bytes. Claude Code returns up to
-25,000 tokens of a file, and answers a longer one with its first page and counts it as read. A
-token takes at least one byte, so a part always comes back whole, and an opened part is a read one. Small diffs share a part, a large one is spread over several,
-and each part that continues a file says which one and from what line.
+A document of the guide is read whole when the change needs it, not only where the change touches it.
+The reviewer says which ones it needed, and the runner checks that it opened every part of each. What
+it says it did not need is not checked, only recorded with its reason.
 
-A review that leaves a part unread gets a second pass, which receives the same prompt, the first
-result and the parts to read. Only what the turns behind the final result opened counts, and a
-first reply whose findings cannot be read covers nothing, so the second pass reads every part. If one is still unread at the end, the outcome is `incomplete`, with
-the findings it reached, and the summary names the files. A lockfile is the exception: its diff has
-parts of its own, and leaving them unread is reported without making the review incomplete.
+A diff over the inline limit, and each document that does not fit in one read, is written in parts
+of at most 24,000 bytes. Claude Code returns up to 25,000 tokens of a file, and answers a longer one
+with its first page and counts it as read. A token takes at least one byte, so a part always comes
+back whole, and an opened part is a read one. Small diffs share a part, a large one is spread over
+several, and each part that continues a file says which one and from what line.
+
+A review that leaves a part it needed unread gets a second pass, which receives the same prompt, the
+first result and the parts to read. Only what the turns behind the final result opened counts, and a
+first reply whose findings cannot be read covers nothing, so the second pass reads every part. If
+one is still unread at the end, the outcome is `incomplete`, with the findings it reached, and the
+summary names the files. A lockfile is the exception: its diff has parts of its own, and leaving
+them unread is reported without making the review incomplete.
 
 A compaction replaces the whole prompt with a summary, the trust rules and the result contract
-included, and can lose a problem seen early. So a compacted review always gets a second pass, which
-has the prompt again and checks the first result against it. The reviewer also writes each candidate
-down in a message as it finds it, and the runner gives the second pass those the first result does
-not mention.
-
-A second pass, whatever started it, replaces the first result. So it also has to decide each
-candidate the first left unresolved, and say what became of each of its findings. The runner gives
-each of these an ID of its own and looks for it in the new result. One still undecided, or a second
-pass that is compacted as well, makes the review `incomplete`.
+included. So a compacted review always gets a second pass, which has the prompt again and checks the
+first result against it.
 
 The job summary says how many files the agent opened, lists the first ones, and says how many times
 its context was compacted. The log of the analysis job lists them all.
+
+### Keeping what was found
+
+The reviewer writes each candidate down in a message as soon as it finds it, and the runner keeps
+that record outside the reviewer's context. So a compaction can free the context, and a reply can be
+rejected, without losing one. In every review, each candidate written down needs its entry in the
+result. One without it starts a second pass, which receives the candidate. A line that starts like a
+note and cannot be read is given to the second pass as it is.
+
+A second pass, whatever started it, replaces the first result. So it also has to decide each
+candidate the first left unresolved, and say what became of each of its findings. The runner
+gives each of these an ID of its own and looks for it in the new result. One still undecided, or a
+second pass that is compacted as well, makes the review `incomplete`.
+
+A repair only corrects the structure of a reply, so the runner compares the two: each candidate, each
+finding, by its title, and each candidate left unresolved has to be in the corrected one. If one is
+not, the review is `incomplete` and the summary names it.
 
 ### What the diff cannot hide
 
@@ -228,8 +273,20 @@ Built for three merged pull requests with this revision and the previous one, on
 | [harness-cli#37](https://github.com/Mikode13/harness-cli/pull/37)   | 30,780 bytes  | 255,170 bytes                        | 188,426 bytes |
 | [harness-docs#16](https://github.com/Mikode13/harness-docs/pull/16) | 32,280 bytes  | 269,184 bytes                        | 228,591 bytes |
 
-The diff of the first one is read in 24 parts, and the decision log of its repository in 18. No real review has run with this revision yet, so
-its time, its tokens and the quality of its findings are not measured.
+The diff of the first one is read in 24 parts, and the decision log of its repository in 18.
+
+Built again on 2027-01-01 with the review guide, whose table had the architecture as always read and
+the decisions under a condition:
+
+| Pull request    | Prompt with the fixed list | Prompt with the guide | Documents every review had to read from the folder |
+| --------------- | -------------------------- | --------------------- | -------------------------------------------------- |
+| harness#219     | 327,770 bytes              | 245,091 bytes         | 18 parts before, none now                          |
+| harness-cli#37  | 195,228 bytes              | 171,688 bytes         | None                                               |
+| harness-docs#16 | 237,083 bytes              | 167,013 bytes         | None                                               |
+
+Both columns use the same skills and standards, which are newer than those of the first table. No
+review of a large pull request has run yet, so its time, its tokens and the quality of its findings
+are not measured.
 
 ## Outcomes
 
@@ -251,8 +308,8 @@ is resolved only after fixing it in the code or opening an issue that tracks it,
 `SUGGESTION` can be resolved once read, with or without a change. A finding that is wrong is
 resolved with a reply that says why. Nothing checks those conditions yet.
 
-A provider failure, a timeout, a reply that fails contract validation twice, a part of the diff
-nobody opened, a result bound to another commit, a result too large to hand between jobs, an analysis job that did not succeed,
+A provider failure, a timeout, a reply that fails contract validation twice, a part of the diff or of a needed document that nobody
+opened, a review guide that is missing or cannot be followed, a result bound to another commit, a result too large to hand between jobs, an analysis job that did not succeed,
 and a result that does not recheck every earlier finding all produce `incomplete`.
 
 Each execution decides the status from its own result, never from what is already on the pull
@@ -284,9 +341,9 @@ A finding appears where a person reviewing by hand would put it:
 The summary is one pull request comment that every later review updates in place. It holds the
 outcome, the blocking findings, what could not go on a line, the reviewer's questions and
 limitations, and the changed files it did not read. A review that ends without a valid
-result still lists the findings the previous summary held, as that review described them. How
-each perspective was reviewed, each recheck, and why a reply was rejected go to the job
-summary.
+result still lists the findings the previous summary held, as that review described them. Which documents
+of the guide were needed, how each perspective was reviewed, each recheck, and why a reply was
+rejected go to the job summary.
 
 Each review covers the whole pull request, from where it diverges from its base, as
 [What runs](#what-runs) describes for each base branch, to its latest commit. Before a later review, the analysis job collects every finding earlier reviews
@@ -319,6 +376,10 @@ any other reviewed content.
   it already requires a successful pending write. `Publish` reports a failing status.
 - A part counts as read when the agent opens it. The agent can ask for some of its lines only, and
   `harness-cli` does not report that.
+- Whether a change meets the condition of a document is the reviewer's judgement. The runner finds a
+  document that was needed and not read, not one the reviewer wrongly took as not needed.
+- A candidate the reviewer never wrote down and left out of its result cannot be recovered.
+- A repair that changes the severity of a finding and keeps its title is not noticed.
 - Whether the agent opens a changed file at head, or one of its callers, is its own decision. The
   job summary lists what it opened.
 - The list of changed files travels in the prompt whole, so a pull request with tens of thousands
