@@ -14,7 +14,7 @@ revision of [the actions](../ai-review). A change is a reviewed pull request her
 | Choice           | Value                                                                                                           |
 | ---------------- | --------------------------------------------------------------------------------------------------------------- |
 | Reviewer command | `@mikode13/harness-cli@2.1.0`, held to one folder with `--read-only`                                            |
-| Review skill     | `mikode-review` from `Mikode13/skills` at `845dd2e`, release 1.0.2                                              |
+| Review skill     | `mikode-review` from `Mikode13/skills` at `7ee3d20`, release 2.0.0                                              |
 | Provider         | Claude, on a MiKode-owned account, through `CLAUDE_CODE_OAUTH_TOKEN`                                            |
 | Model and effort | `opus` at `high` reasoning effort                                                                               |
 | Provider timeout | 25 minutes for the first turn and 35 for the whole review, enforced by the runner                               |

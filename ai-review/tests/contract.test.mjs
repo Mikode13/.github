@@ -120,6 +120,7 @@ const recheck = (key, status, findingId = null) => ({
 	key,
 	status,
 	finding_id: findingId,
+	fixed_by: status === 'fixed' ? 'content' : null,
 	reason: 'Rechecked.',
 });
 
@@ -196,6 +197,29 @@ test('an earlier BLOCKER or unclassified finding that cannot be rechecked needs 
 	});
 	assert.deepEqual(errorsOf(limited, earlier), []);
 	assert.equal(deriveOutcome(limited), 'incomplete');
+});
+
+test('only a fixed recheck says what the fix rests on, and it has to', () => {
+	const errors = (first, second) =>
+		errorsOf(
+			resultWith([finding('F1')], {
+				rechecks: [
+					{ ...recheck('e1', 'present', 'F1'), ...first },
+					{ ...recheck('e2', 'fixed'), ...second },
+				],
+			}),
+			earlier,
+		);
+
+	assert.deepEqual(errors({}, { fixed_by: 'statement' }), []);
+	for (const fixed_by of [null, 'the description']) {
+		assert.deepEqual(errors({}, { fixed_by }), [
+			'Recheck 2 is fixed, so its fixed_by must be content or statement.',
+		]);
+	}
+	assert.deepEqual(errors({ fixed_by: 'content' }, {}), [
+		'Recheck 1 is not fixed, so its fixed_by must be null.',
+	]);
 });
 
 test('a field mismatch names the fields, so a repair knows what to change', () => {

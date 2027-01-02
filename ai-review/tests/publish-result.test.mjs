@@ -361,7 +361,15 @@ function earlierReview(first) {
 	const recheck = (status, findingId = null) => ({
 		earlier: [entry],
 		fields: {
-			rechecks: [{ key: entry.key, status, finding_id: findingId, reason: `It is ${status}.` }],
+			rechecks: [
+				{
+					key: entry.key,
+					status,
+					finding_id: findingId,
+					fixed_by: status === 'fixed' ? 'content' : null,
+					reason: `It is ${status}.`,
+				},
+			],
 		},
 	});
 	return { entry, recheck };
@@ -490,6 +498,7 @@ test('a finding without a conversation stays in the summary while present and le
 				key: entry.key,
 				status,
 				finding_id: status === 'present' ? 'F7' : null,
+				fixed_by: status === 'fixed' ? 'content' : null,
 				reason: 'Checked.',
 			},
 		],
@@ -527,6 +536,7 @@ test('an earlier finding the review could not recheck is named and kept', () => 
 					key: entry.key,
 					status: 'undetermined',
 					finding_id: null,
+					fixed_by: null,
 					reason: 'The file is missing.',
 				},
 			],

@@ -293,6 +293,10 @@ gives every repository a `REVIEW.md`.
 - **The result says which documents were needed, in a field of its own.** Version 3 of the review
   contract has `documents`. The runner checks that every part of each needed one was opened, as it
   does with the diff.
+- **A fixed finding says what the fix rests on.** The same version has `fixed_by` in each recheck:
+  `content` when the files show it, `statement` when it depends on what somebody wrote outside them.
+  This revision only checks the field. A person still closes every conversation until the reviewer
+  implements [ADR 0023](https://github.com/Mikode13/engineering/blob/main/adr/0023-let-the-reviewer-resolve-fixed-conversations.md).
 - **A condition is free text, and only `Always` has a meaning for the runner.** `docs/architecture.md`
   is always read whatever the guide says, as the documentation standard requires.
 - **A guide that is missing or cannot be followed stops the review before the provider is called.**

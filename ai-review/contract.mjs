@@ -39,6 +39,7 @@ export const severities = ['BLOCKER', 'SHOULD FIX', 'SUGGESTION'];
 const origins = ['introduced', 'pre_existing', 'unknown'];
 const relevances = ['change', 'incidental'];
 const recheckStatuses = ['present', 'fixed', 'undetermined'];
+const fixedBy = ['content', 'statement'];
 const depths = ['baseline', 'deep'];
 const coverages = ['complete', 'incomplete', 'not_applicable'];
 const dispositions = ['confirmed', 'duplicate', 'rejected', 'unresolved'];
@@ -87,6 +88,7 @@ export const shapeExamples = {
 		key: 'the key of the earlier finding',
 		status: 'present',
 		finding_id: 'F1',
+		fixed_by: null,
 		reason: 'What still causes the defect.',
 	},
 	document: {
@@ -345,7 +347,8 @@ function checkVerification(collect, result, findingIds) {
  * Every earlier finding the caller supplied gets exactly one recheck. A present one points at
  * the finding that describes it now. An undetermined one whose severity is `BLOCKER` or was
  * never classified needs a limitation, because a review that cannot tell whether blocking harm
- * is gone has not finished.
+ * is gone has not finished. A fixed one says what that rests on, the files or what somebody wrote
+ * outside them.
  */
 function checkRechecks(collect, result, findingIds, earlier) {
 	if (!collect.check(Array.isArray(result.rechecks), 'Rechecks must be an array.')) return;
@@ -355,7 +358,7 @@ function checkRechecks(collect, result, findingIds, earlier) {
 
 	result.rechecks.forEach((recheck, index) => {
 		const where = `Recheck ${index + 1}`;
-		const fields = ['key', 'status', 'finding_id', 'reason'];
+		const fields = ['key', 'status', 'finding_id', 'fixed_by', 'reason'];
 		if (!checkFields(collect, recheck, fields, where)) {
 			// The key alone still says which earlier finding this entry answers, so a malformed
 			// entry is reported once, not again as an earlier finding nobody rechecked.
@@ -382,6 +385,17 @@ function checkRechecks(collect, result, findingIds, earlier) {
 			collect.check(findingIds.has(recheck.finding_id), `${where} points at an unknown finding.`);
 		} else {
 			collect.check(recheck.finding_id === null, `${where} must not point at a finding.`);
+		}
+		if (recheck.status === 'fixed') {
+			collect.check(
+				fixedBy.includes(recheck.fixed_by),
+				`${where} is fixed, so its fixed_by must be content or statement.`,
+			);
+		} else {
+			collect.check(
+				recheck.fixed_by === null,
+				`${where} is not fixed, so its fixed_by must be null.`,
+			);
 		}
 
 		const severity = supplied.get(recheck.key)?.severity;
